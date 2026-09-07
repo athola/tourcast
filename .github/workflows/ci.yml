@@ -16,6 +16,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "22", cache: npm, cache-dependency-path: capture/package-lock.json }
       - uses: typst-community/setup-typst@v4
+      # ffmpeg is what `make smoke` assembles with. Without it the render and
+      # assembly stages are covered only by unit tests over the strings they
+      # build, which cannot catch a template typst rejects or a filter graph
+      # ffmpeg refuses.
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
       - run: cargo install --locked leptosfmt typstyle
       - run: cd capture && npm ci
@@ -23,3 +28,6 @@ jobs:
       # Capture is deliberately not exercised here: it needs a headed
       # browser with a real GPU, which no hosted runner provides.
       - run: make check
+
+      # Everything downstream of capture, against real binaries.
+      - run: make smoke

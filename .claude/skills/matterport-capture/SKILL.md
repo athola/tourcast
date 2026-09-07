@@ -101,13 +101,25 @@ rooms, and why `default_walkthrough_provenance()` returns
 order, you are asserting you checked it — return
 `Provenance::Verified { model_id }` and say which tour.
 
+That assertion is now load-bearing. `tourcast build` refuses to produce a cut
+under `--rights owner` or `--rights licensed` unless the path is
+`Provenance::Verified` for the model being captured. A path verified against a
+*different* tour does not satisfy it: room order belongs to one space, and
+carrying a path between tours is exactly the mistake worth blocking. Supply a
+checked path as JSON with `--camera-path`, or accept the guess deliberately
+with `--allow-unverified-path`. Preview cuts are never blocked — a guess is
+fine for something nobody ships.
+
 ## The sidecar is compiled, not interpreted
 
 `tourcast_capture::capture` runs `node capture/dist/record.js`, not the
 TypeScript source. A fresh checkout has no `dist/`, so capture fails until
 `make sidecar-build` runs. `make tools` and `make capture-smoke` both handle
-it. If you edit `src/record.ts`, rebuild before capturing — otherwise you are
-testing the previous version and will not be told.
+it. If you edit `src/record.ts`, rebuild before capturing. You will now be told:
+`tourcast_capture::capture` compares mtimes and returns
+`CaptureError::SidecarStale` when the source is newer than the build, because
+the alternative is a capture that succeeds, takes its usual several minutes,
+and silently exercises the previous version.
 
 ## Jobs, not requests
 

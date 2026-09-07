@@ -124,30 +124,24 @@ forever is worse than admitting it died.
 
 ## Known gaps
 
-- **The default camera path is a guess.** The beat *shape* (hold, rotate,
-  advance, hold) is deliberate and matches how Matterport moves. The
-  ordering is not: nobody has opened the reference tour to check its room
-  order. `default_walkthrough_provenance()` returns
-  `Provenance::Unverified` and a test enforces it. Replace with
-  `Provenance::Verified { model_id }` once someone has walked the tour.
-- **The sidecar must be compiled before any capture.** It is TypeScript and
-  node runs `capture/dist/record.js`, so a fresh checkout cannot capture until
-  `make sidecar-build` has run. `make tools` does it; `make capture-smoke`
-  depends on it; and `tourcast_capture::capture` checks for the file and
-  returns `CaptureError::SidecarMissing` naming the fix, rather than letting
-  it surface as a node module-resolution error.
-- **The web form collects no listing facts**, so jobs submitted from the
-  browser produce footage with no end card (`Job::listing` is `None`). The
-  CLI's `build` takes `--listing`. Inventing listing details would be worse
-  than omitting the card.
-- **`typst` and `ffmpeg` are not vendored** and are absent from CI, so
-  `typecheck-typst` and everything downstream of `tourcast-render` stay
-  unverified there. Both paths *have* now been run by hand against real
-  binaries (typst 0.15, ffmpeg 6.1 with drawtext) using a stand-in clip in
-  place of a capture; `tourcast assemble` exists so that can be repeated
-  without a GPU.
-- **No real capture has ever run.** Everything downstream has been exercised
-  with a synthetic stand-in, which validates the filter graph, the trim, the
-  captions and the end-card seam, but says nothing about whether the camera
-  path suits the tour. The three ⚠ lines in
-  `assets/TpHDzFKGCGi.voiceover.md` are the copy that depends on that.
+- **The default camera path is still a guess, but it can no longer be
+  published by accident.** Nobody has walked the reference tour, so
+  `default_walkthrough_provenance()` remains `Provenance::Unverified`.
+  `tourcast build` now refuses to produce a cut under `--rights owner` or
+  `--rights licensed` from a path that is not `Provenance::Verified` for
+  *that model id* — a path verified against another tour does not count, since
+  room order is a property of one space. Supply a checked path with
+  `--camera-path`, or accept the guess deliberately with
+  `--allow-unverified-path`. Preview cuts are unaffected.
+- **No real capture has ever run, and cannot run here.** This environment has
+  no GPU (`/dev/dri` is absent) and the agent proxy policy-denies
+  `my.matterport.com`, so neither a capture nor a metadata fetch is possible;
+  the room order cannot be settled from this side at all. Everything
+  downstream is exercised against a synthetic stand-in, which says nothing
+  about whether the camera path suits the tour. The ⚠ lines in
+  `assets/TpHDzFKGCGi.voiceover.md` are the copy that depends on it.
+- **`typst` and `ffmpeg` are still not vendored**, but both are now installed
+  in CI and exercised there. `make smoke` renders a real card, synthesizes a
+  clip, assembles with real ffmpeg and probes the result; CI runs it after
+  `make check`. It is ignored by default so `cargo test` stays runnable
+  without those binaries.

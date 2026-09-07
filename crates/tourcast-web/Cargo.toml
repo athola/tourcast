@@ -51,6 +51,8 @@ ssr = [
 output-name = "tourcast"
 site-root = "target/site"
 site-pkg-dir = "pkg"
+# Copied to the site root by cargo-leptos; the shell links /tourcast.css.
+assets-dir = "crates/tourcast-web/public"
 site-addr = "127.0.0.1:3000"
 reload-port = 3001
 lib-features = ["hydrate"]

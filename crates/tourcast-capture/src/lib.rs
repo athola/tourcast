@@ -15,6 +15,9 @@ use tourcast_core::{Aspect, ModelId, ShowcaseOptions};
 /// Compiled sidecar entry point, relative to the workspace root.
 const SIDECAR: &str = "capture/dist/record.js";
 
+/// Sidecar source, relative to the workspace root.
+const SIDECAR_SRC: &str = "capture/src/record.ts";
+
 #[derive(Debug, thiserror::Error)]
 pub enum CaptureError {
     #[error("the capture sidecar exited with status {0}")]
@@ -26,6 +29,16 @@ pub enum CaptureError {
     NoDisplay,
     #[error("capture sidecar not built at `{0}`; run `make sidecar-build`")]
     SidecarMissing(String),
+    #[error(
+        "capture sidecar is stale: `{src}` is newer than `{dist}`. Run `make sidecar-build`. \
+         Capturing now would run the previous version and report nothing unusual."
+    )]
+    SidecarStale {
+        /// The TypeScript source.
+        src: String,
+        /// The compiled output node actually runs.
+        dist: String,
+    },
     #[error("the sidecar produced no video file")]
     NoOutput,
     #[error(transparent)]
@@ -103,6 +116,76 @@ impl Provenance {
     }
 }
 
+/// A camera path together with how much it can be trusted.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CameraPath {
+    /// Where the ordering came from.
+    pub provenance: Provenance,
+    /// The beats, in order.
+    pub beats: Vec<Beat>,
+}
+
+impl CameraPath {
+    /// Load a path from JSON on disk.
+    ///
+    /// This is how a verified path enters the system: someone walks the tour,
+    /// writes down the order, and records it with a
+    /// [`Provenance::Verified`] naming the model it was checked against.
+    pub fn load(path: &Utf8Path) -> Result<Self, CameraPathError> {
+        let bytes = std::fs::read(path).map_err(|source| CameraPathError::Io {
+            path: path.to_owned(),
+            source,
+        })?;
+        let parsed: Self =
+            serde_json::from_slice(&bytes).map_err(|source| CameraPathError::Decode {
+                path: path.to_owned(),
+                source,
+            })?;
+        if parsed.beats.is_empty() {
+            return Err(CameraPathError::Empty(path.to_owned()));
+        }
+        Ok(parsed)
+    }
+
+    /// The built-in path. See [`default_walkthrough`] for why it is a guess.
+    pub fn unverified_default() -> Self {
+        Self {
+            provenance: default_walkthrough_provenance(),
+            beats: default_walkthrough(),
+        }
+    }
+
+    /// Whether this path was checked against the tour it is being used on.
+    ///
+    /// A path verified against a *different* model tells you nothing about
+    /// this one, so the model id has to match.
+    pub fn is_verified_for(&self, model: &ModelId) -> bool {
+        match &self.provenance {
+            Provenance::Verified { model_id } => model_id == model.as_str(),
+            Provenance::Unverified { .. } => false,
+        }
+    }
+}
+
+/// Why a camera path could not be loaded.
+#[derive(Debug, thiserror::Error)]
+pub enum CameraPathError {
+    #[error("could not read camera path `{path}`: {source}")]
+    Io {
+        path: Utf8PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("could not parse camera path `{path}`: {source}")]
+    Decode {
+        path: Utf8PathBuf,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("camera path `{0}` has no beats")]
+    Empty(Utf8PathBuf),
+}
+
 /// Provenance of [`default_walkthrough`].
 ///
 /// Separate from the beats themselves so the beats stay a plain `Vec<Beat>`
@@ -166,6 +249,30 @@ pub fn default_walkthrough() -> Vec<Beat> {
     ]
 }
 
+/// Refuse to run a build older than its source.
+///
+/// Editing `record.ts` and forgetting to rebuild is the quiet failure in this
+/// crate: node runs `dist/record.js`, so the capture succeeds, takes its usual
+/// several minutes, and silently exercises the previous version. Nothing else
+/// in the system would notice.
+///
+/// Unreadable timestamps are treated as fresh. A filesystem that cannot report
+/// mtimes is not a reason to block a capture; the check is an assist, not a
+/// gate on correctness.
+fn check_sidecar_fresh(src: &std::path::Path, dist: &std::path::Path) -> Result<(), CaptureError> {
+    let modified = |p: &std::path::Path| p.metadata().and_then(|m| m.modified()).ok();
+    let (Some(src_at), Some(dist_at)) = (modified(src), modified(dist)) else {
+        return Ok(());
+    };
+    if src_at > dist_at {
+        return Err(CaptureError::SidecarStale {
+            src: src.display().to_string(),
+            dist: dist.display().to_string(),
+        });
+    }
+    Ok(())
+}
+
 pub async fn capture(
     id: &ModelId,
     options: &ShowcaseOptions,
@@ -190,6 +297,10 @@ pub async fn capture(
     if !std::path::Path::new(SIDECAR).exists() {
         return Err(CaptureError::SidecarMissing(SIDECAR.to_owned()));
     }
+    check_sidecar_fresh(
+        std::path::Path::new(SIDECAR_SRC),
+        std::path::Path::new(SIDECAR),
+    )?;
 
     let (width, height) = aspect.dimensions();
     let request = CaptureRequest {
@@ -242,6 +353,74 @@ mod tests {
             default_walkthrough().first(),
             Some(Beat::Hold { .. })
         ));
+    }
+
+    #[test]
+    fn the_bundled_default_path_is_not_verified_for_any_tour() {
+        let path = CameraPath::unverified_default();
+        let model = ModelId::new("TpHDzFKGCGi").unwrap();
+        assert!(!path.is_verified_for(&model));
+    }
+
+    #[test]
+    fn a_path_verified_for_another_tour_does_not_count() {
+        // Room order is a property of one space. Carrying a verified path
+        // across tours is exactly the mistake this guards.
+        let path = CameraPath {
+            provenance: Provenance::Verified {
+                model_id: "SxQL3iGyoDo".to_owned(),
+            },
+            beats: default_walkthrough(),
+        };
+        assert!(path.is_verified_for(&ModelId::new("SxQL3iGyoDo").unwrap()));
+        assert!(!path.is_verified_for(&ModelId::new("TpHDzFKGCGi").unwrap()));
+    }
+
+    #[test]
+    fn a_stale_sidecar_build_is_rejected() {
+        let dir = scratch_dir("stale");
+        let src = dir.join("record.ts");
+        let dist = dir.join("record.js");
+        std::fs::write(&dist, "old").unwrap();
+        // Ensure a distinct, later mtime for the source.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&src, "new").unwrap();
+
+        assert!(matches!(
+            check_sidecar_fresh(&src, &dist),
+            Err(CaptureError::SidecarStale { .. })
+        ));
+    }
+
+    #[test]
+    fn a_current_sidecar_build_is_accepted() {
+        let dir = scratch_dir("fresh");
+        let src = dir.join("record.ts");
+        let dist = dir.join("record.js");
+        std::fs::write(&src, "src").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&dist, "built").unwrap();
+
+        assert!(check_sidecar_fresh(&src, &dist).is_ok());
+    }
+
+    #[test]
+    fn an_unreadable_timestamp_does_not_block_a_capture() {
+        let dir = scratch_dir("absent");
+        assert!(check_sidecar_fresh(&dir.join("nope.ts"), &dir.join("nope.js")).is_ok());
+    }
+
+    fn scratch_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "tourcast-capture-{tag}-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
     }
 
     #[test]

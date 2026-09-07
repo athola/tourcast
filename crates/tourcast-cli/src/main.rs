@@ -30,6 +30,9 @@ enum Command {
         aspect: AspectArg,
         #[arg(long, default_value = "out/capture")]
         out: Utf8PathBuf,
+        /// JSON camera path. Defaults to the built-in, unverified one.
+        #[arg(long)]
+        camera_path: Option<Utf8PathBuf>,
     },
     /// Render a card from a listing JSON file.
     Render {
@@ -103,6 +106,12 @@ enum Command {
         /// Reference to the agreement. Required with `--rights licensed`.
         #[arg(long)]
         agreement: Option<String>,
+        /// JSON camera path. Defaults to the built-in, unverified one.
+        #[arg(long)]
+        camera_path: Option<Utf8PathBuf>,
+        /// Publish from a camera path nobody has checked against this tour.
+        #[arg(long)]
+        allow_unverified_path: bool,
     },
 }
 
@@ -206,14 +215,30 @@ async fn main() -> Result<()> {
             println!("capture url: {}", ShowcaseOptions::default().to_url(&id));
         }
 
-        Command::Capture { link, aspect, out } => {
+        Command::Capture {
+            link,
+            aspect,
+            out,
+            camera_path,
+        } => {
             let id = parse_link(&link)?;
+            let path = match &camera_path {
+                Some(file) => tourcast_capture::CameraPath::load(file)?,
+                None => tourcast_capture::CameraPath::unverified_default(),
+            };
+            if !path.is_verified_for(&id) {
+                eprintln!(
+                    "note: using an unverified camera path. Nobody has checked this tour's \
+                     room order, so the walk may not follow the plan."
+                );
+            }
+
             tokio::fs::create_dir_all(&out).await?;
             let result = tourcast_capture::capture(
                 &id,
                 &ShowcaseOptions::default(),
                 aspect.into(),
-                tourcast_capture::default_walkthrough(),
+                path.beats,
                 &out,
             )
             .await?;
@@ -281,9 +306,30 @@ async fn main() -> Result<()> {
             rights,
             licensor,
             agreement,
+            camera_path,
+            allow_unverified_path,
         } => {
             let rights = rights.into_attestation(licensor, agreement)?;
             let id = parse_link(&link)?;
+
+            let path = match &camera_path {
+                Some(file) => tourcast_capture::CameraPath::load(file)?,
+                None => tourcast_capture::CameraPath::unverified_default(),
+            };
+
+            // A guessed room order is fine for a preview nobody ships. It is
+            // not fine for a cut that goes out under a rights claim: the
+            // walkthrough would be asserting a tour of a house it has never
+            // been shown. Refuse, and name both ways out.
+            if rights.permits_publication() && !path.is_verified_for(&id) && !allow_unverified_path
+            {
+                anyhow::bail!(
+                    "refusing to build a publishable cut from an unverified camera path.\n\
+                     The built-in path is a guess: nobody has checked this tour's room order.\n\
+                     Either walk the tour and pass --camera-path with a verified path, or \
+                     pass --allow-unverified-path to accept it deliberately."
+                );
+            }
             let listing: Listing = serde_json::from_slice(&tokio::fs::read(&listing).await?)?;
             let aspect: Aspect = aspect.into();
 
@@ -293,7 +339,7 @@ async fn main() -> Result<()> {
                 &id,
                 &ShowcaseOptions::default(),
                 aspect,
-                tourcast_capture::default_walkthrough(),
+                path.beats.clone(),
                 "out/capture".into(),
             )
             .await?;

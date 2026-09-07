@@ -68,10 +68,15 @@ video one optional.
 
 ## Verifying templates
 
-`typst` is not installed in CI, so `make typecheck-typst` does not run there
-and template errors will not be caught by `make check`. Render by hand before
-committing, and check `make tools-report` to confirm you actually have the
-binary.
+`typst` is installed in CI, so `make typecheck-typst` runs there and catches
+templates that fail to compile. That is a weaker check than it sounds: it
+proves the template compiles, not that the card is the right size or that
+ffmpeg can use it.
+
+`make smoke` is the stronger one. It renders a card for real, asserts its
+pixel dimensions match the frame, and assembles it into a cut with real
+ffmpeg. CI runs it after `make check`. Run `make tools-report` to confirm you
+have both binaries locally.
 
 
 ## Page sizing: pixels, points, and ppi

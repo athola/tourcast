@@ -18,7 +18,7 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
                 <AutoReload options=options.clone() />
                 <HydrationScripts options />
-                <link rel="stylesheet" href="/pkg/tourcast.css" />
+                <link rel="stylesheet" href="/tourcast.css" />
                 <title>"Tourcast"</title>
             </head>
             <body>
@@ -44,6 +44,9 @@ pub fn App() -> impl IntoView {
 #[component]
 fn Ingest() -> impl IntoView {
     let (link, set_link) = signal(String::new());
+    let (aspect, set_aspect) = signal("vertical".to_string());
+    let (listing, set_listing) = signal(ListingInput::default());
+    let (show_listing, set_show_listing) = signal(false);
     let (basis, set_basis) = signal("preview".to_string());
     let (licensor, set_licensor) = signal(String::new());
     let (reference, set_reference) = signal(String::new());
@@ -72,9 +75,11 @@ fn Ingest() -> impl IntoView {
 
         let input = StartJobInput {
             link: link.get_untracked(),
+            aspect: aspect.get_untracked(),
             basis: basis.get_untracked(),
             licensor: licensor.get_untracked(),
             reference: reference.get_untracked(),
+            listing: listing.get_untracked(),
         };
 
         leptos::task::spawn_local(async move {
@@ -106,6 +111,43 @@ fn Ingest() -> impl IntoView {
                 }
                 Some(Err(msg)) => view! { <p class="err">{msg}</p> }.into_any(),
             }}
+
+            <label for="aspect">"Aspect"</label>
+            <select
+                id="aspect"
+                prop:value=move || aspect.get()
+                on:change:target=move |ev| set_aspect.set(ev.target().value())
+            >
+                <option value="vertical">"Vertical — Reels, TikTok, Stories"</option>
+                <option value="landscape">"Landscape — YouTube, embeds"</option>
+                <option value="square">"Square — feed posts"</option>
+            </select>
+
+            <fieldset class="listing">
+                <legend>"End card"</legend>
+                <p class="note">
+                    "Leave blank to produce the walkthrough with no end card.
+                     Filling this in adds the closing card with the listing and
+                     agent details."
+                </p>
+                <button
+                    type="button"
+                    class="linkish"
+                    on:click=move |_| set_show_listing.update(|v| *v = !*v)
+                >
+                    {move || {
+                        if show_listing.get() {
+                            "Hide listing fields"
+                        } else {
+                            "Add listing details"
+                        }
+                    }}
+                </button>
+
+                <Show when=move || show_listing.get()>
+                    <ListingFields listing=listing set_listing=set_listing />
+                </Show>
+            </fieldset>
 
             <fieldset class="rights">
                 <legend>"Republication rights"</legend>
@@ -154,6 +196,54 @@ fn Ingest() -> impl IntoView {
             <Show when=move || job_id.get().is_some()>
                 <JobProgress job_id=Signal::derive(move || job_id.get().unwrap_or_default()) />
             </Show>
+        </div>
+    }
+}
+
+/// The listing fields, kept out of [`Ingest`] so that function stays readable.
+///
+/// Every field is text. Parsing happens on the server so there is one
+/// implementation of what counts as valid, rather than one here and another
+/// behind the server function.
+#[component]
+fn ListingFields(
+    listing: ReadSignal<ListingInput>,
+    set_listing: WriteSignal<ListingInput>,
+) -> impl IntoView {
+    // Each input reads one field and writes it back through a setter, so the
+    // markup below stays one line per field instead of thirteen closures.
+    macro_rules! field {
+        ($id:expr, $label:expr, $get:ident, $placeholder:expr) => {
+            view! {
+                <label for=$id>{$label}</label>
+                <input
+                    id=$id
+                    type="text"
+                    placeholder=$placeholder
+                    prop:value=move || listing.get().$get.clone()
+                    on:input:target=move |ev| {
+                        let value = ev.target().value();
+                        set_listing.update(|l| l.$get = value);
+                    }
+                />
+            }
+        };
+    }
+
+    view! {
+        <div class="listing-fields">
+            {field!("model_name", "Property name", model_name, "KB-3251 Odessa")}
+            {field!("builder", "Builder (optional)", builder, "Kabco Builders")}
+            {field!("beds", "Beds", beds, "4")} {field!("baths", "Baths", baths, "3")}
+            {field!("square_feet", "Square feet", square_feet, "2340")}
+            {field!("dimensions", "Dimensions (optional)", dimensions, "32x82")}
+            {field!("agent_name", "Agent name", agent_name, "Jareth Guerra")}
+            {field!("agent_title", "Agent title", agent_title, "General manager")}
+            {field!("agent_company", "Company", agent_company, "Longview Home Center")}
+            {field!("agent_phone", "Phone", agent_phone, "(903) 212-1440")}
+            {field!("agent_email", "Email", agent_email, "name@example.com")}
+            {field!("agent_address", "Address", agent_address, "2403 S Eastman Rd, Longview, TX")}
+            {field!("agent_website", "Website", agent_website, "example.com")}
         </div>
     }
 }
@@ -236,17 +326,51 @@ fn StatusView(status: JobStatus) -> impl IntoView {
     }
 }
 
+/// Listing facts, as typed. Every field arrives as text and is parsed on the
+/// server, so a bad number comes back as a message beside the form rather than
+/// being silently coerced.
+///
+/// Optional as a whole: leave it blank and the job produces footage with no end
+/// card, which is the honest outcome when nobody has supplied the facts.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ListingInput {
+    pub model_name: String,
+    pub builder: String,
+    pub beds: String,
+    pub baths: String,
+    pub square_feet: String,
+    pub dimensions: String,
+    pub agent_name: String,
+    pub agent_title: String,
+    pub agent_company: String,
+    pub agent_phone: String,
+    pub agent_email: String,
+    pub agent_address: String,
+    pub agent_website: String,
+}
+
+impl ListingInput {
+    /// Whether the operator entered anything at all.
+    pub fn is_blank(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Everything the ingest form sends to the server.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct StartJobInput {
     /// Raw text from the link field.
     pub link: String,
+    /// One of `landscape`, `vertical`, `square`.
+    pub aspect: String,
     /// One of `preview`, `owner`, `licensed`.
     pub basis: String,
     /// Licensor name, when `basis` is `licensed`.
     pub licensor: String,
     /// Agreement reference, when `basis` is `licensed`.
     pub reference: String,
+    /// Listing facts for the end card. Blank means footage only.
+    pub listing: ListingInput,
 }
 
 /// Kicks off a capture-render-assemble job.
@@ -284,16 +408,96 @@ pub async fn start_job(input: StartJobInput) -> Result<String, ServerFnError> {
         _ => Attestation::PreviewOnly,
     };
 
-    // No listing facts are collected by this form yet, so the job produces
-    // footage without an end card. See `Job::listing`.
+    let aspect = match input.aspect.as_str() {
+        "landscape" => Aspect::Landscape,
+        "square" => Aspect::Square,
+        _ => Aspect::Vertical,
+    };
+
+    let listing = build_listing(&input.listing, &input.link).map_err(ServerFnError::new)?;
+
     let id = state
         .queue
-        .submit(&input.link, Aspect::Vertical, None, rights)
+        .submit(&input.link, aspect, listing, rights)
         .await
         .map_err(|e| ServerFnError::new(e.to_string()))?;
 
     tracing::info!(job = %id, "job queued");
     Ok(id.to_string())
+}
+
+/// Turn typed listing text into a [`Listing`], or nothing if it was left blank.
+///
+/// Server-side because it is only needed inside `start_job`, and importing
+/// `Listing` at module scope would leave a dead import in the wasm build.
+#[cfg(feature = "ssr")]
+fn build_listing(
+    input: &ListingInput,
+    link: &str,
+) -> Result<Option<tourcast_core::Listing>, String> {
+    use tourcast_core::{Agent, Listing, ShowcaseOptions};
+
+    if input.is_blank() {
+        return Ok(None);
+    }
+
+    // Partially filled is a mistake, not a shortcut: a card missing its
+    // square footage or its phone number is worse than no card.
+    let required = [
+        ("property name", &input.model_name),
+        ("beds", &input.beds),
+        ("baths", &input.baths),
+        ("square feet", &input.square_feet),
+        ("agent name", &input.agent_name),
+        ("company", &input.agent_company),
+        ("phone", &input.agent_phone),
+    ];
+    let missing: Vec<&str> = required
+        .iter()
+        .filter(|(_, v)| v.trim().is_empty())
+        .map(|(label, _)| *label)
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "the end card needs {}. Clear every listing field to build footage \
+             without a card instead.",
+            missing.join(", ")
+        ));
+    }
+
+    let number = |label: &str, raw: &str| -> Result<f32, String> {
+        raw.trim()
+            .parse::<f32>()
+            .map_err(|_| format!("`{}` is not a number for {label}", raw.trim()))
+    };
+
+    let beds = number("beds", &input.beds)?;
+    let square_feet = number("square feet", &input.square_feet)?;
+    let optional = |v: &String| {
+        let v = v.trim();
+        (!v.is_empty()).then(|| v.to_owned())
+    };
+
+    let model_id = tourcast_core::parse_link(link).map_err(|e| e.to_string())?;
+
+    Ok(Some(Listing {
+        model_name: input.model_name.trim().to_owned(),
+        builder: optional(&input.builder),
+        beds: beds as u8,
+        baths: number("baths", &input.baths)?,
+        square_feet: square_feet as u32,
+        dimensions: optional(&input.dimensions),
+        agent: Agent {
+            name: input.agent_name.trim().to_owned(),
+            title: input.agent_title.trim().to_owned(),
+            company: input.agent_company.trim().to_owned(),
+            phone: input.agent_phone.trim().to_owned(),
+            email: input.agent_email.trim().to_owned(),
+            address: input.agent_address.trim().to_owned(),
+            website: input.agent_website.trim().to_owned(),
+        },
+        tour_url: ShowcaseOptions::default().to_url(&model_id),
+    }))
 }
 
 /// Current status of a job.

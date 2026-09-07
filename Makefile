@@ -142,6 +142,13 @@ check: fmt-check lint typecheck test ## Everything CI runs, in CI order
 sidecar-build: ## Compile the Playwright sidecar to capture/dist
 	cd $(CAPTURE_DIR) && npm run build
 
+# Exercises the half of the pipeline that does not need a GPU: a real typst
+# render, a synthesized clip, a real ffmpeg assembly, then probes the result.
+# Needs typst and ffmpeg, so it is not part of `check`; CI runs it separately.
+.PHONY: smoke
+smoke: ## Render + assemble against real typst and ffmpeg (no capture)
+	cargo test --locked -p tourcast-cli --test pipeline_smoke -- --ignored --nocapture
+
 .PHONY: capture-smoke
 capture-smoke: sidecar-build ## Real capture against the reference tour. Requires DISPLAY.
 	@if [ -z "$$DISPLAY" ]; then \
