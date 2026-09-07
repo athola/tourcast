@@ -28,10 +28,36 @@ templates must agree, or cards come out the wrong size.
 When adding an aspect ratio, update `Aspect::dimensions()`, `ppi_for()`, and
 the template's `#set page` together.
 
+## Long values overflow, they do not wrap
+
+An email address, a URL and a phone number have no break opportunity, so Typst
+cannot wrap them. Placed in a fixed-width column or positioned absolutely, a
+long one silently runs through whatever sits beside it — no warning, no error,
+a card that looks fine in the source and is broken in the render.
+
+The business card collided twice this way before it was laid out as a grid
+with the email given a full-width row. When you place a value that could be
+long:
+
+- put it in a grid cell, never at absolute coordinates beside another value;
+- size the *other* column `auto` so the long value gets the remainder;
+- if it still does not fit, give it a row of its own rather than shrinking it
+  below about 6.5pt, which is the floor for print legibility.
+
+And check the render. `make typecheck-typst` compiles the template; it cannot
+see two strings sitting on top of each other.
+
 ## Brand tokens
 
 All colour and font values live in `typst/lib/brand.typ`. Never hardcode a
 colour in a template. A rebrand should be one edit to that file.
+
+**The current palette is not the dealer's brand.** `longviewhomecenter.com` is
+blocked by this environment's network policy, so nobody here has seen Longview
+Home Center's real colours, logo or typefaces. The tokens are a direction
+chosen for the trade, flagged as unverified at the top of `brand.typ`. Swap in
+the real values when you have them, and until then do not describe output as
+being in their brand.
 
 `title-safe` is the inset that keeps text clear of platform chrome —
 caption bars, profile overlays. Vertical formats need it most; Reels and

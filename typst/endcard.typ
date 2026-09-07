@@ -37,7 +37,7 @@
   #v(0.2em)
   #text(size: 24pt, fill: muted)[
     #d.agent.phone \
-    #d.agent.email \
+    #lower(d.agent.email) \
     #d.agent.address · #d.agent.website
   ]
 ]
