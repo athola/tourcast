@@ -1,0 +1,23 @@
+[package]
+name = "tourcast-core"
+description = "Shared, wasm-compatible domain types and parsing for tourcast."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# HARD CONSTRAINT: this crate is compiled to wasm32-unknown-unknown and run in
+# the browser. Every dependency added here must be wasm-compatible.
+#
+#   NO tokio. NO std::fs. NO std::process. NO std::net. NO std::time::SystemTime.
+#   NO uuid (its v4 generator pulls getrandom, which needs a wasm-specific
+#     backend feature). Job IDs are minted by the server and passed in.
+#   NO chrono/time "now" calls. Timestamps are i64 unix-millis supplied by
+#     the caller, so the host decides how to read the clock.
+#
+# `make typecheck-wasm` enforces this. If you add a dependency here, run it.
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
