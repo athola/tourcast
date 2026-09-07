@@ -166,6 +166,144 @@ async fn renders_a_card_and_assembles_a_cut() {
     );
 }
 
+/// Decode a PNG to raw RGB by piping it through ffmpeg.
+///
+/// ffmpeg is already required by this file, so this avoids pulling an image
+/// crate in just to look at a few margin pixels.
+fn decode_rgb(path: &Utf8PathBuf) -> (u32, u32, Vec<u8>) {
+    let bytes = std::fs::read(path.as_std_path()).expect("card is readable");
+    let (w, h) = png_dimensions(&bytes);
+    let out = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path.as_str())
+        .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        .output()
+        .expect("ffmpeg decodes the card");
+    assert!(
+        out.stdout.len() as u32 >= w * h * 3,
+        "ffmpeg returned {} bytes for a {w}x{h} image",
+        out.stdout.len()
+    );
+    (w, h, out.stdout)
+}
+
+/// The business card's text must stay inside the safe area.
+///
+/// This is the bug class that has cost the most here. A long value -- an
+/// email, a URL -- has no break opportunity, so Typst does not wrap it: it
+/// runs past its column into whatever sits alongside, or off the card. Three
+/// separate drafts shipped a collision that `make typecheck-typst` was
+/// completely blind to, because the template compiles perfectly either way.
+/// Only the rendered pixels show it.
+#[tokio::test]
+#[ignore = "needs typst and ffmpeg; run via `make smoke`"]
+async fn business_card_text_stays_inside_the_safe_area() {
+    require("typst");
+    require("ffmpeg");
+    std::env::set_current_dir(workspace_root()).expect("cd to workspace root");
+
+    let out = Utf8PathBuf::from("out/smoke/business-card.png");
+    tokio::fs::create_dir_all(out.parent().unwrap())
+        .await
+        .expect("mkdir");
+
+    let listing: Listing = serde_json::from_slice(
+        &tokio::fs::read("assets/listing.example.json")
+            .await
+            .expect("example listing is readable"),
+    )
+    .expect("example listing parses");
+
+    tourcast_render::render(
+        tourcast_render::Card::Business,
+        &listing,
+        Aspect::Landscape,
+        &out,
+    )
+    .await
+    .expect("business card renders");
+
+    let (w, h, rgb) = decode_rgb(&out);
+
+    // 0.125in bleed plus 0.125in inside the trim, at 300ppi.
+    const SAFE_PX: u32 = 75;
+    // Glyphs overhang their layout box by a fraction of a point of side
+    // bearing. That is normal typography, not overflow, and it still leaves
+    // about 8pt of clearance from the trim line -- guillotines wander by
+    // roughly 4.5pt.
+    const TOLERANCE_PX: u32 = 9;
+    // The masthead band and its keyline run to the page edge deliberately, so
+    // only the area below them is checked.
+    const BELOW_BAND_PX: u32 = 200;
+
+    let inked = |x: u32, y: u32| {
+        let i = ((y * w + x) * 3) as usize;
+        let (r, g, b) = (rgb[i] as u32, rgb[i + 1] as u32, rgb[i + 2] as u32);
+        r + g + b < 600
+    };
+
+    let limit = SAFE_PX - TOLERANCE_PX;
+    let mut worst: Option<(u32, u32)> = None;
+    for y in BELOW_BAND_PX..h {
+        for x in (0..limit).chain((w - limit)..w) {
+            if inked(x, y) {
+                worst = Some((x, y));
+            }
+        }
+    }
+
+    assert!(
+        worst.is_none(),
+        "card text reaches {:?}, outside the {SAFE_PX}px safe area. A long \
+         address, email or URL has overflowed: give it a wider cell or its own \
+         row rather than shrinking it below about 6.5pt.",
+        worst.unwrap()
+    );
+
+    // The contact block is three lines: phone, email, then address and
+    // website sharing one. Measured, because the failure is silent in both
+    // directions -- in a fixed cell an over-long value overflows its
+    // neighbour, and across a break opportunity it quietly wraps instead. The
+    // safe-area check above catches the first; this catches the second.
+    let mut bands: Vec<(u32, u32)> = Vec::new();
+    let mut start: Option<u32> = None;
+    for y in (h * 55 / 100)..h {
+        let row_has_ink = (limit..(w - limit)).any(|x| inked(x, y));
+        match (row_has_ink, start) {
+            (true, None) => start = Some(y),
+            (false, Some(s)) => {
+                bands.push((s, y));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(s) = start {
+        bands.push((s, h));
+    }
+
+    assert_eq!(
+        bands.len(),
+        3,
+        "expected 3 contact lines (phone, email, address + website), found {}",
+        bands.len()
+    );
+
+    // Counting bands is not enough on its own. The block sets `leading: 0`, so
+    // a wrapped pair has no blank row between its two lines and merges into a
+    // single band -- it is twice as tall, not twice as many. Height is what
+    // separates one line from two.
+    let email_line = bands[1].1 - bands[1].0;
+    let last_line = bands[2].1 - bands[2].0;
+    assert!(
+        last_line * 5 < email_line * 8,
+        "the address and website are no longer on one line: that band is \
+         {last_line}px tall against {email_line}px for a single line, so it has \
+         wrapped. Together they need about 212pt at 6.5pt and the content area \
+         is 234pt -- reduce their size or shorten a value."
+    );
+}
+
 /// Width and height from a PNG header, so the test does not need an image crate.
 fn png_dimensions(bytes: &[u8]) -> (u32, u32) {
     assert!(bytes.starts_with(b"\x89PNG"), "not a png");

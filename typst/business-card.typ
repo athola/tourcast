@@ -63,52 +63,50 @@
   ],
 )
 
-// Everything below the band is one grid rather than four independent
-// placements. The first draft positioned the phone, email, address and
-// website separately and the email ran straight through the website: with
-// absolute coordinates a long value silently overlaps its neighbour instead
-// of reflowing.
+// Contact block, bottom left, one line per kind of thing.
+//
+// Measured rather than guessed. The content area is 234pt. The address sets
+// at 116pt and the website at 97pt, so together with a gap they need 222pt --
+// which leaves 0.8pt for anything beside them. They cannot share a row with
+// the phone at any phone size, so the pair gets the full width and the block
+// reads as a left-aligned stack.
+//
+// Laid out as a grid rather than as paragraphs. Blank lines between the rows
+// add paragraph spacing on top of any explicit gap, which grew the block
+// upward until the phone was touching the job title; grid row gutters are the
+// only spacing here, so the height is exactly what it looks like.
 #place(
   bottom + left,
   dx: card-safe,
   dy: -card-safe,
   block(width: card-page.w - 2 * card-safe)[
+    #set par(spacing: 0pt, leading: 0pt)
     #grid(
-      // The email gets a row to itself spanning both columns; the website
-      // moves under the address.
-      //
-      // Measured, not guessed. The content area is 234pt. The website sets at
-      // roughly 93pt and the gutter takes 11pt, leaving about 130pt -- but
-      // `jareth.guerra@longviewhomecenter.com` needs about 138pt at a legible
-      // size, and an email has no break opportunity, so beside the website it
-      // overflowed rather than wrapped. Across the full width it has 234pt.
-      columns: (1fr, auto),
-      column-gutter: 0.15in,
-      row-gutter: 0.36em,
-      align: (left + bottom, right + bottom),
+      columns: 1fr,
+      row-gutter: (5pt, 4pt),
       // The action. Bold, ink, and the largest thing below the band: a card
       // that buries the phone in the same grey as the street address has
       // failed at the one job it has after it leaves your hand.
       text(font: sans, size: 11pt, weight: "bold")[#d.agent.phone],
-      // Address stacked rather than joined with a separator. It is a postal
-      // address, and someone scanning for a street reads two lines faster
-      // than one run-on.
-      block[
-        #set par(leading: 0.5em)
-        #align(right)[
-          #text(font: sans, size: 6.8pt, fill: muted)[#d.agent.address]
-          #linebreak()
-          #text(
-            font: sans,
-            size: 6.8pt,
-            fill: brass,
-            weight: "bold",
-          )[#d.agent.website]
-        ]
+      text(font: sans, size: 6.8pt, fill: muted)[#lower(d.agent.email)],
+      // Address and website share this line, a step smaller than the email so
+      // the pair lands near 212pt and keeps about 22pt of slack. At 6.8pt they
+      // fit in 222pt, but 12pt of margin leaves no room for a longer street
+      // address to arrive later without colliding.
+      //
+      // Separated by space rather than a middle dot: a dot between two unlike
+      // things reads as decoration, and joined meta strings are one of the
+      // commonest tells of generated layout.
+      [
+        #text(font: sans, size: 6.5pt, fill: muted)[#d.agent.address]
+        #h(11pt)
+        #text(
+          font: sans,
+          size: 6.5pt,
+          fill: brass,
+          weight: "bold",
+        )[#d.agent.website]
       ],
-      grid.cell(colspan: 2, text(font: sans, size: 6.8pt, fill: muted)[
-        #lower(d.agent.email)
-      ]),
     )
   ],
 )
