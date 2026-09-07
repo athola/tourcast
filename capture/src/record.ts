@@ -28,6 +28,8 @@ interface CaptureRequest {
 interface CaptureResult {
   video_path: string;
   duration_seconds: number;
+  /** Offset from the start of the recording to the first beat, in seconds. */
+  beats_started_at_seconds: number;
 }
 
 const sleep = (seconds: number): Promise<void> =>
@@ -101,6 +103,13 @@ async function main(): Promise<void> {
     },
   });
 
+  // Playwright begins recording the moment the context exists, so this -- not
+  // the start of the camera path -- is frame zero of the video file.
+  // Everything between here and the first beat is page load and warmup: a
+  // loading screen and a static frame, roughly half a minute of it. Assembly
+  // needs to know how much to trim, and only this side can measure it.
+  const recordingStarted = Date.now();
+
   const page = await context.newPage();
   await page.goto(req.url, { waitUntil: "load" });
 
@@ -129,6 +138,7 @@ async function main(): Promise<void> {
   const result: CaptureResult = {
     video_path: join(req.out_dir, video),
     duration_seconds: elapsed,
+    beats_started_at_seconds: (started - recordingStarted) / 1000,
   };
   console.log(JSON.stringify(result));
 }

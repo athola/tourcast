@@ -64,7 +64,16 @@ pub struct CaptureRequest {
 #[derive(Debug, Clone, Deserialize)]
 pub struct CaptureResult {
     pub video_path: Utf8PathBuf,
+    /// Wall-clock length of the camera path, excluding load and warmup.
     pub duration_seconds: f32,
+    /// Offset from the start of the recording to the first beat.
+    ///
+    /// Playwright starts recording when the browser context is created, so the
+    /// file opens on page load and a fixed warmup -- a loading screen and a
+    /// static frame, around half a minute of it. Assembly trims this much off
+    /// the head; a hardcoded guess here puts a loading screen at the front of
+    /// the finished cut.
+    pub beats_started_at_seconds: f32,
 }
 
 /// Whether a camera path has been checked against a real tour.
@@ -233,6 +242,32 @@ mod tests {
             default_walkthrough().first(),
             Some(Beat::Hold { .. })
         ));
+    }
+
+    #[test]
+    fn a_sidecar_result_line_deserializes() {
+        // Guards the JSON seam between record.ts and this crate: the sidecar
+        // prints exactly this shape on its last stdout line.
+        let line = r#"{"video_path":"out/capture/x.webm","duration_seconds":39.9,"beats_started_at_seconds":27.4}"#;
+        let result: CaptureResult = serde_json::from_str(line).unwrap();
+        assert_eq!(result.video_path.as_str(), "out/capture/x.webm");
+        assert!((result.beats_started_at_seconds - 27.4).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_default_walkthrough_runs_about_forty_seconds() {
+        // Sanity bound on the camera path: long enough to read the rooms,
+        // short enough for a social cut. The voiceover script and SRT in
+        // assets/ are timed against this.
+        let total: f32 = default_walkthrough()
+            .iter()
+            .map(|b| match b {
+                Beat::Hold { seconds }
+                | Beat::Advance { seconds }
+                | Beat::Rotate { seconds, .. } => *seconds,
+            })
+            .sum();
+        assert!((35.0..45.0).contains(&total), "camera path is {total}s");
     }
 
     #[test]

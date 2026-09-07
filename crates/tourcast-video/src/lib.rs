@@ -39,6 +39,31 @@ pub struct AssembleRequest {
 /// Split out from [`assemble`] so it can be tested: ffmpeg is not available in
 /// CI, so the filter string is the only part of this crate that can be checked
 /// automatically.
+/// Caption size in pixels.
+///
+/// Keyed off the shorter side rather than the height: that is the dimension
+/// that tracks how large the frame appears on a phone, and all three aspects
+/// share 1080 there, so captions come out the same physical size in every cut.
+fn caption_font_size(aspect: Aspect) -> u32 {
+    let (w, h) = aspect.dimensions();
+    w.min(h) / 22
+}
+
+/// Distance from the bottom of the frame to the caption baseline, in pixels.
+///
+/// Platform chrome sits over the bottom of the frame and a caption behind it is
+/// simply gone. Reels and TikTok cover roughly the bottom 15%, which is why
+/// vertical gets the largest inset; landscape players overlay far less.
+fn caption_bottom_margin(aspect: Aspect) -> u32 {
+    let (_, h) = aspect.dimensions();
+    let fraction = match aspect {
+        Aspect::Vertical => 0.15,
+        Aspect::Square => 0.12,
+        Aspect::Landscape => 0.08,
+    };
+    (h as f32 * fraction) as u32
+}
+
 fn build_filters(req: &AssembleRequest) -> (Vec<String>, String) {
     let (w, h) = req.aspect.dimensions();
 
@@ -58,10 +83,19 @@ fn build_filters(req: &AssembleRequest) -> (Vec<String>, String) {
     // Captions are burned in rather than muxed as a soft track: every social
     // platform autoplays muted, and soft subs do not survive re-encoding on
     // upload.
+    //
+    // `force_style` sizes and positions in *script* units, not pixels. Without
+    // an explicit PlayRes the renderer assumes a small default canvas and
+    // scales up, so a plausible-looking `FontSize=22` came out roughly a
+    // quarter of the frame high on a 1080x1920 cut. Pinning PlayRes to the
+    // real frame makes both numbers below mean pixels.
     if let Some(srt) = &req.captions {
+        let font = caption_font_size(req.aspect);
+        let margin = caption_bottom_margin(req.aspect);
         filters.push(format!(
-            "{label}subtitles={srt}:force_style='FontName=DejaVu Sans,FontSize=22,\
-             PrimaryColour=&H00FFFFFF,BorderStyle=3,Outline=1'[vsub]"
+            "{label}subtitles={srt}:force_style='FontName=DejaVu Sans,FontSize={font},\
+             PrimaryColour=&H00FFFFFF,BorderStyle=3,Outline=2,Shadow=0,Alignment=2,\
+             MarginV={margin},PlayResX={w},PlayResY={h}'[vsub]"
         ));
         label = "[vsub]".to_owned();
     }
@@ -173,6 +207,44 @@ mod tests {
         let (filters, label) = build_filters(&r);
         assert_eq!(label, "[vsub]");
         assert!(filters.iter().any(|f| f.contains("subtitles=subs.srt")));
+    }
+
+    #[test]
+    fn captions_pin_the_script_resolution_to_the_frame() {
+        // Without this the renderer scales from a small default canvas and the
+        // caption comes out a quarter of the frame high.
+        let r = AssembleRequest {
+            captions: Some("subs.srt".into()),
+            ..req()
+        };
+        let (filters, _) = build_filters(&r);
+        let sub = filters.iter().find(|f| f.contains("subtitles=")).unwrap();
+        assert!(sub.contains("PlayResX=1080"), "got {sub}");
+        assert!(sub.contains("PlayResY=1920"), "got {sub}");
+    }
+
+    #[test]
+    fn captions_are_the_same_size_in_every_aspect() {
+        // All three share 1080 on the short side, so a viewer sees the same
+        // physical caption whichever cut they are served.
+        let sizes: Vec<u32> = [Aspect::Landscape, Aspect::Vertical, Aspect::Square]
+            .into_iter()
+            .map(caption_font_size)
+            .collect();
+        assert!(sizes.windows(2).all(|w| w[0] == w[1]), "got {sizes:?}");
+        assert!((40..60).contains(&sizes[0]), "got {sizes:?}");
+    }
+
+    #[test]
+    fn vertical_captions_clear_the_platform_chrome() {
+        // Reels and TikTok cover roughly the bottom 15%.
+        let margin = caption_bottom_margin(Aspect::Vertical);
+        let (_, h) = Aspect::Vertical.dimensions();
+        assert!(margin >= (h as f32 * 0.15) as u32, "got {margin}");
+        assert!(
+            margin > caption_bottom_margin(Aspect::Landscape),
+            "vertical needs the largest inset"
+        );
     }
 
     #[test]

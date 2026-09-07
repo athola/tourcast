@@ -35,9 +35,46 @@ enum Command {
     Render {
         #[arg(long)]
         listing: Utf8PathBuf,
+        /// Which card to render.
+        #[arg(long, value_enum, default_value_t = CardArg::End)]
+        card: CardArg,
+        /// Ignored for `business`, which is a print artifact at a fixed
+        /// physical size rather than a video frame.
         #[arg(long, value_enum, default_value_t = AspectArg::Landscape)]
         aspect: AspectArg,
         #[arg(long, default_value = "out/endcard.png")]
+        out: Utf8PathBuf,
+    },
+    /// Assemble a cut from footage and a card that already exist.
+    ///
+    /// `build` runs capture, render and assembly together, but capture needs a
+    /// GPU and several minutes. This is the second half on its own, so a cut
+    /// can be re-timed, re-captioned or re-rights-stamped without paying for
+    /// another capture.
+    Assemble {
+        #[arg(long)]
+        footage: Utf8PathBuf,
+        #[arg(long)]
+        end_card: Utf8PathBuf,
+        #[arg(long)]
+        captions: Option<Utf8PathBuf>,
+        #[arg(long)]
+        voiceover: Option<Utf8PathBuf>,
+        #[arg(long, value_enum, default_value_t = AspectArg::Landscape)]
+        aspect: AspectArg,
+        /// Seconds to drop from the head. `build` takes this from the
+        /// sidecar's measured offset; supply it by hand here.
+        #[arg(long, default_value_t = 0.0)]
+        trim_head: f32,
+        #[arg(long, default_value_t = 6.0)]
+        end_card_seconds: f32,
+        #[arg(long, value_enum, default_value_t = RightsArg::Preview)]
+        rights: RightsArg,
+        #[arg(long)]
+        licensor: Option<String>,
+        #[arg(long)]
+        agreement: Option<String>,
+        #[arg(long, default_value = "out/cut.mp4")]
         out: Utf8PathBuf,
     },
     /// Capture, render, and assemble in one pass.
@@ -101,11 +138,42 @@ impl RightsArg {
     }
 }
 
+/// Say plainly that a cut may not be published, on the stream a human reads.
+fn warn_if_unlicensed(rights: &Attestation) {
+    if rights.requires_watermark() {
+        eprintln!(
+            "note: produced under `{}` rights, so the cut is watermarked and must not be \
+             published. Re-run with --rights once permission is held.",
+            rights.label()
+        );
+    }
+}
+
 /// Best-effort identity for the audit trail on an ownership claim.
 fn whoami() -> String {
     std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
         .unwrap_or_else(|_| "unknown".to_owned())
+}
+
+#[derive(Copy, Clone, ValueEnum)]
+enum CardArg {
+    /// Full-frame closing card with the listing and agent details.
+    End,
+    /// 3.5x2in print business card with bleed.
+    Business,
+    /// Transparent overlay for the opening seconds of the cut.
+    LowerThird,
+}
+
+impl From<CardArg> for tourcast_render::Card {
+    fn from(c: CardArg) -> Self {
+        match c {
+            CardArg::End => Self::End,
+            CardArg::Business => Self::Business,
+            CardArg::LowerThird => Self::LowerThird,
+        }
+    }
 }
 
 #[derive(Copy, Clone, ValueEnum)]
@@ -154,6 +222,7 @@ async fn main() -> Result<()> {
 
         Command::Render {
             listing,
+            card,
             aspect,
             out,
         } => {
@@ -161,10 +230,45 @@ async fn main() -> Result<()> {
             if let Some(parent) = out.parent() {
                 tokio::fs::create_dir_all(parent).await?;
             }
-            let path =
-                tourcast_render::render(tourcast_render::Card::End, &listing, aspect.into(), &out)
-                    .await?;
+            let path = tourcast_render::render(card.into(), &listing, aspect.into(), &out).await?;
             println!("{path}");
+        }
+
+        Command::Assemble {
+            footage,
+            end_card,
+            captions,
+            voiceover,
+            aspect,
+            trim_head,
+            end_card_seconds,
+            rights,
+            licensor,
+            agreement,
+            out,
+        } => {
+            let rights = rights.into_attestation(licensor, agreement)?;
+            if let Some(parent) = out.parent() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+
+            let final_cut = tourcast_video::assemble(
+                &tourcast_video::AssembleRequest {
+                    footage,
+                    end_card,
+                    end_card_seconds,
+                    voiceover,
+                    captions,
+                    aspect: aspect.into(),
+                    trim_head_seconds: trim_head,
+                    watermark: rights.requires_watermark(),
+                },
+                &out,
+            )
+            .await?;
+
+            println!("{final_cut}");
+            warn_if_unlicensed(&rights);
         }
 
         Command::Build {
@@ -204,13 +308,15 @@ async fn main() -> Result<()> {
 
             let final_cut = tourcast_video::assemble(
                 &tourcast_video::AssembleRequest {
-                    footage: footage.video_path,
+                    footage: footage.video_path.clone(),
                     end_card,
                     end_card_seconds: 6.0,
                     voiceover,
                     captions,
                     aspect,
-                    trim_head_seconds: 2.0,
+                    // Measured by the sidecar rather than guessed: everything
+                    // before the first beat is page load and warmup.
+                    trim_head_seconds: footage.beats_started_at_seconds,
                     watermark: rights.requires_watermark(),
                 },
                 &out,
@@ -218,13 +324,7 @@ async fn main() -> Result<()> {
             .await?;
 
             println!("{final_cut}");
-            if rights.requires_watermark() {
-                eprintln!(
-                    "note: produced under `{}` rights, so the cut is watermarked and \
-                     must not be published. Re-run with --rights once permission is held.",
-                    rights.label()
-                );
-            }
+            warn_if_unlicensed(&rights);
         }
     }
 

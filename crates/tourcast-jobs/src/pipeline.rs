@@ -108,7 +108,9 @@ impl Pipeline for TourcastPipeline {
                 voiceover: None,
                 captions: None,
                 aspect: job.aspect,
-                trim_head_seconds: 2.0,
+                // Measured by the sidecar rather than guessed: everything
+                // before the first beat is page load and warmup.
+                trim_head_seconds: footage.beats_started_at_seconds,
                 // Driven by the job's rights basis, not by an operator
                 // preference: an unlicensed cut must not leave the pipeline
                 // looking publishable.

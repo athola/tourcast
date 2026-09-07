@@ -141,9 +141,13 @@ forever is worse than admitting it died.
   CLI's `build` takes `--listing`. Inventing listing details would be worse
   than omitting the card.
 - **`typst` and `ffmpeg` are not vendored** and are absent from CI, so
-  `typecheck-typst` and everything downstream of `tourcast-render` are
-  unverified end to end. What is tested is the ffmpeg filter-graph
-  construction, which is the part that can be checked without the binary.
-- **The watermark filter is untested against real ffmpeg.** `drawtext` needs
-  a fontconfig-resolvable font; the filter string is unit-tested, the render
-  is not.
+  `typecheck-typst` and everything downstream of `tourcast-render` stay
+  unverified there. Both paths *have* now been run by hand against real
+  binaries (typst 0.15, ffmpeg 6.1 with drawtext) using a stand-in clip in
+  place of a capture; `tourcast assemble` exists so that can be repeated
+  without a GPU.
+- **No real capture has ever run.** Everything downstream has been exercised
+  with a synthetic stand-in, which validates the filter graph, the trim, the
+  captions and the end-card seam, but says nothing about whether the camera
+  path suits the tour. The three ⚠ lines in
+  `assets/TpHDzFKGCGi.voiceover.md` are the copy that depends on that.
