@@ -1,7 +1,7 @@
 //! The capture → render → assemble pipeline.
 
 use camino::{Utf8Path, Utf8PathBuf};
-use tourcast_capture::{default_walkthrough, CaptureError};
+use tourcast_capture::{CaptureError, default_walkthrough};
 use tourcast_core::ShowcaseOptions;
 use tourcast_render::RenderError;
 use tourcast_video::{AssembleRequest, VideoError};

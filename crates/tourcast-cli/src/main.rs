@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use camino::Utf8PathBuf;
 use clap::{Parser, Subcommand, ValueEnum};
-use tourcast_core::{parse_link, Aspect, Attestation, Listing, ShowcaseOptions};
+use tourcast_core::{Aspect, Attestation, Listing, ShowcaseOptions, parse_link};
 
 #[derive(Parser)]
 #[command(

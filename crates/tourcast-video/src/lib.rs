@@ -183,9 +183,11 @@ mod tests {
         };
         let (filters, label) = build_filters(&r);
         assert_eq!(label, "[vmark]");
-        assert!(filters
-            .iter()
-            .any(|f| f.contains("NOT LICENSED FOR PUBLICATION")));
+        assert!(
+            filters
+                .iter()
+                .any(|f| f.contains("NOT LICENSED FOR PUBLICATION"))
+        );
     }
 
     #[test]

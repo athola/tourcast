@@ -1,4 +1,4 @@
-edition = "2021"
+edition = "2024"
 max_width = 100
 
 # `imports_granularity` and `group_imports` were set here but are nightly-only

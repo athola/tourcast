@@ -23,10 +23,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use tokio::sync::RwLock;
-use tourcast_core::{parse_link, Aspect, Attestation, IngestError, Listing};
+use tourcast_core::{Aspect, Attestation, IngestError, Listing, parse_link};
 
 pub use pipeline::{Pipeline, PipelineError, TourcastPipeline};
-pub use status::{now_millis, JobIdExt};
+pub use status::{JobIdExt, now_millis};
 pub use store::{FileStore, StoreError};
 pub use tourcast_core::{Job, JobId, JobStatus, Phase, UnixMillis};
 

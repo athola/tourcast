@@ -6,7 +6,7 @@
 use leptos::prelude::*;
 // Job status types come from `tourcast-core`, not `tourcast-jobs`: the browser
 // renders status, and `tourcast-jobs` is server-only (tokio, filesystem).
-use tourcast_core::{parse_link, JobStatus, Phase};
+use tourcast_core::{JobStatus, Phase, parse_link};
 
 /// The HTML document shell rendered on the server.
 pub fn shell(options: LeptosOptions) -> impl IntoView {

@@ -95,18 +95,28 @@ impl FileStore {
                 return Err(StoreError::Io {
                     path: self.root.clone(),
                     source,
-                })
+                });
             }
         };
 
-        while let Some(entry) = entries
-            .next_entry()
-            .await
-            .map_err(|source| StoreError::Io {
-                path: self.root.clone(),
-                source,
-            })?
-        {
+        // Written as a `loop` with the read pulled out rather than a `while
+        // let` over the whole expression. Edition 2024 changed when temporaries
+        // in a scrutinee are dropped, and a chain this long made `DirEntry` and
+        // five unnamed temporaries all subject to that change. Nothing here
+        // depends on their drop order, but the rule is easier to keep true if
+        // there is nothing to reason about.
+        loop {
+            let entry = match entries.next_entry().await {
+                Ok(Some(entry)) => entry,
+                Ok(None) => break,
+                Err(source) => {
+                    return Err(StoreError::Io {
+                        path: self.root.clone(),
+                        source,
+                    });
+                }
+            };
+
             let path = Utf8PathBuf::from_path_buf(entry.path()).unwrap_or_default();
             if path.extension() != Some("json") {
                 continue;

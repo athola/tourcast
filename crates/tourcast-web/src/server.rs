@@ -5,10 +5,10 @@ use std::sync::Arc;
 use axum::Router;
 use camino::Utf8PathBuf;
 use leptos::prelude::LeptosOptions;
-use leptos_axum::{generate_route_list, LeptosRoutes};
+use leptos_axum::{LeptosRoutes, generate_route_list};
 use tourcast_jobs::{FileStore, JobQueue, StoreError, TourcastPipeline};
 
-use crate::app::{shell, App};
+use crate::app::{App, shell};
 
 /// State shared with server functions.
 ///

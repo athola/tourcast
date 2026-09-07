@@ -97,6 +97,26 @@ first one it hits is `idna_adapter` via `url`. The error names that crate, so
 it reads as a broken dependency rather than a stale pin. If you re-pin a
 version, verify a clean `cargo check` from an empty target dir first.
 
+## Edition 2024
+
+All crates inherit `edition = "2024"` from the workspace, and `rustfmt.toml`
+matches. Edition 2024 needs rustc 1.85+, well under the declared MSRV.
+
+Migrate with `cargo fix --edition`, and run it for **every** feature and
+target combination — the workspace, `tourcast-web` under `ssr`, and
+`tourcast-web` under `hydrate` on wasm32. A single `cargo fix` misses code
+that only compiles under the other feature.
+
+The change most likely to bite here is drop order. Edition 2024 drops
+temporaries in a `while let` scrutinee earlier than 2021 did, and
+`cargo fix` will not rewrite that for you — it only warns. `FileStore::
+load_all` originally read a directory entry through a long `while let ...
+.await.map_err(...)?` chain, which put a `DirEntry` and five unnamed
+temporaries under the new rule. It is now a `loop` with the read pulled into
+a `match`. Nothing depended on the old order, but a shape with nothing to
+reason about is easier to keep correct than one that needs the reasoning
+redone on every edit.
+
 ## `#[server]` name collisions
 
 `#[server]` generates a struct from the function name in PascalCase. A server

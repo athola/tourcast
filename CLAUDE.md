@@ -80,7 +80,13 @@ drift. `rust-version` in `Cargo.toml` and `msrv` in `clippy.toml` declare the
 minimum actually built and tested — keep all three consistent, because an MSRV
 nobody exercises is a claim rather than a guarantee.
 
-It was pinned to 1.82, which cannot build the current dependency graph at all:
+All crates are on `edition = "2024"`, inherited from the workspace, with
+`rustfmt.toml` matching. That needs rustc 1.85+, comfortably under the
+declared MSRV. Migrate with `cargo fix --edition` and run it once per feature
+and target combination, not just once for the workspace.
+
+The toolchain was pinned to 1.82, which cannot build the current dependency
+graph at all:
 cargo 1.82 rejects any transitive crate published with edition 2024
 (`idna_adapter`, reached via `url`), and the error names that crate rather
 than the pin — so it reads as a broken dependency rather than a stale
