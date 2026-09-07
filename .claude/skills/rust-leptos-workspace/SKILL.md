@@ -55,17 +55,6 @@ function using it is inside `#[server]`.
 one and fail the other — usually by pulling a native-only crate into shared
 code. Run both before pushing; CI does.
 
-## Version pinning
-
-Leptos, `leptos_axum`, and `leptos_router` must be the same minor version.
-Mismatches produce trait errors that read as unrelated. `cargo-leptos` also
-tracks the Leptos version fairly closely.
-
-The versions in the workspace `Cargo.toml` were written without a resolver
-available and have not been verified against a real build. Resolve and pin
-them before treating this workspace as buildable.
-
-
 ## Dependency versions
 
 Pinned, with `Cargo.lock` committed; `make check` passes `--locked`. Resolve
@@ -73,7 +62,8 @@ with `cargo add <crate> --dry-run`, which prints the version without editing
 anything.
 
 `leptos`, `leptos_axum` and `leptos_router` are pinned exactly (`=0.8.x`) and
-must stay on the same minor. They release independently so their patch
+must stay on the same minor. `cargo-leptos` tracks the Leptos version fairly
+closely too, so bump it alongside them. They release independently so their patch
 numbers diverge legitimately, but a minor mismatch does not produce a version
 error — it produces trait-resolution failures from inside the `view!` macro,
 naming `IntoView` or `Render` bounds, with no hint that versioning is
