@@ -1,33 +1,25 @@
-name: CI
-
+name: ci
 on:
-  push:
-    branches: [main]
+  push: { branches: [main] }
   pull_request:
-
-env:
-  CARGO_TERM_COLOR: always
 
 jobs:
   check:
-    name: make check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup component add clippy rustfmt
-          rustup target add wasm32-unknown-unknown
-
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm, cache-dependency-path: capture/package-lock.json }
+      - uses: typst-community/setup-typst@v4
 
-      # Deliberately NOT running capture. Matterport is WebGL and headless
-      # Chromium falls back to SwiftShader, so a capture here would produce
-      # unusable footage even if a display existed. See CLAUDE.md.
-      - name: make check
-        run: make check
+      - run: cargo install --locked leptosfmt typstyle
+      - run: cd capture && npm ci
 
-      - name: Syntax-check the capture sidecar
-        run: make sidecar-check
+      # Capture is deliberately not exercised here: it needs a headed
+      # browser with a real GPU, which no hosted runner provides.
+      - run: make check

@@ -1,60 +1,87 @@
-# tourcast
+# Tourcast
 
-Turn a Matterport walkthrough into social-ready video: captured footage,
-Typst-rendered cards, assembled with ffmpeg.
+Turn a Matterport link into social media content: a captured walkthrough,
+branded cards, and cuts sized for landscape, vertical, and square.
 
-## Status
+## Status: builds, `make check` green
 
-Early. The workspace builds, `make check` is green, and the domain logic and job
-queue are implemented and tested. The pieces that need a GPU, a display, or
-external binaries — real capture, Typst rendering, ffmpeg assembly — are wired
-up but not yet exercised end to end. See "Known gaps" in [CLAUDE.md](CLAUDE.md).
+The workspace compiles and the Rust half of `make check` passes: format,
+clippy with `-D warnings`, both typechecks, and the tests. The TypeScript
+sidecar typechecks and lints.
 
-## Layout
+What is *not* verified end to end: anything needing `typst`, `ffmpeg`, or a
+display. Those are absent from CI by design — see "Two things to know"
+below and the known gaps in [CLAUDE.md](CLAUDE.md).
 
-| Path | What |
-| --- | --- |
-| `crates/tourcast-core` | Shared domain types and Matterport link parsing. Compiles to wasm. |
-| `crates/tourcast-capture` | Drives the headed Playwright sidecar. |
-| `crates/tourcast-cards` | Renders Typst templates to transparent PNG overlays. |
-| `crates/tourcast-render` | Assembles footage and overlays with ffmpeg. |
-| `crates/tourcast-jobs` | Async job queue with status persisted to disk. |
-| `crates/tourcast-web` | Leptos front end and axum server. |
-| `capture/` | The Playwright sidecar (Node, ESM). |
-| `cards/templates/` | Typst card templates. |
+Dependency versions are resolved and pinned, with `Cargo.lock` and
+`capture/package-lock.json` committed. The toolchain is `stable`; it was
+pinned to 1.82, which cannot build the current dependency graph at all.
 
-## Requirements
+## Architecture
 
-- Rust stable with the `wasm32-unknown-unknown` target
-- Node 20+
-- `typst` on `PATH` (card rendering)
-- `ffmpeg` on `PATH` (assembly)
-- A real display for capture — see below
-
-Run `make tools` to see what is present.
-
-## Quick start
-
-```sh
-make check           # fmt, typecheck (native + wasm), clippy, tests
-make sidecar-install # npm install + playwright chromium
+```
+link ──► tourcast-core      parse + validate + job types, wasm-safe
+         tourcast-jobs   ──► async queue, status persisted to disk
+         tourcast-capture ──► capture/ (Playwright, headed, Node)
+         tourcast-render  ──► typst CLI ──► cards as PNG
+         tourcast-video   ──► ffmpeg ──► final cut
+         tourcast-web        Leptos + Axum ingest UI
+         tourcast-cli        `tourcast` binary
 ```
 
-## Two things to know before you change anything
+A capture takes minutes, far past any request timeout, so ingest is
+asynchronous: `start_job` persists a queued record and returns an id, and the
+client polls for status. `tourcast-jobs` owns that; the status types live in
+`tourcast-core` so the browser can render them without pulling in tokio.
 
-**Capture runs headed, and cannot run in CI.** Matterport is WebGL; headless
-Chromium falls back to SwiftShader and the footage is unusable. The sidecar
-refuses to start without a display. This is deliberate and not configurable.
+Playwright drives the browser rather than a Rust CDP crate because
+Playwright gives video recording and GPU-page handling out of the box. The
+seam is a JSON contract over stdout, and the sidecar is typechecked in CI.
 
-**A publicly viewable Matterport tour is not licensed for commercial
-republication.** Viewing a space and republishing its footage are different
-acts. tourcast models this: every job carries a rights attestation, the default
-is preview-only, and preview renders are watermarked. If you add an export path,
-gate it on `Job::may_publish`.
+Typst runs as a CLI subprocess rather than as a library because the
+embedding API churns between releases and pulls the compiler into the
+build. One process spawn per card is not a bottleneck.
 
-Both are expanded in [CLAUDE.md](CLAUDE.md).
+## Getting started
+
+```bash
+make tools          # toolchain, cargo-leptos, typst, npm deps, chromium
+make tools-report   # which external binaries are actually present
+make check          # format, lint, typecheck (native + wasm), test
+
+cargo run -p tourcast-cli -- inspect "https://my.matterport.com/show/?m=TpHDzFKGCGi"
+```
+
+## Two things to know before changing anything
+
+**Capture runs headed and cannot run in CI.** Matterport is WebGL; headless
+Chromium falls back to SwiftShader and the footage is unusable. Both the
+sidecar and the Rust wrapper refuse to start without a display, deliberately
+and without an override. `make check` never invokes capture; `make
+capture-smoke` does, and needs a display.
+
+**Typecheck twice.** `make check` runs both, because native and wasm32
+disagree exactly when a native-only crate leaks into `tourcast-core`.
+
+## Rights
+
+A publicly viewable Matterport tour is not licensed for commercial
+republication. Being able to view a space and being allowed to cut its
+footage into marketing content are different things, and only the second
+needs permission from the operator.
+
+This is enforced rather than requested. Every job carries a
+`tourcast_core::Attestation` — `Owner`, `Licensed`, or `PreviewOnly`.
+`PreviewOnly` is the default and the restrictive option; both the web form
+and `tourcast build --rights` fall back to it rather than to a permissive
+one, and it burns a watermark into the final cut so an unlicensed version
+cannot be mistaken for a publishable one after it leaves the pipeline.
+
+For tours you do not own, get written permission before shipping content
+built from them, and record it with `--rights licensed --licensor ...
+--agreement ...`.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). The licence covers this software, not the tours you
-point it at.
+MIT. See [LICENSE](LICENSE). The licence covers this software, not the tours
+you point it at.

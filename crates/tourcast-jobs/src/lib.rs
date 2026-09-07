@@ -2,63 +2,48 @@
 //!
 //! # Why a queue and not a request handler
 //!
-//! A capture walks a real browser through a real space. That takes minutes,
-//! which is well past any reverse proxy's idle timeout and far past what a
-//! user will hold a tab open for. So submission and execution are separated:
-//! [`JobQueue::submit`] validates, persists a `Queued` status and returns an ID
-//! synchronously, and the work happens on a spawned task. The client polls
+//! A capture drives a real browser through real geometry: minutes of
+//! wall-clock, far past any reverse proxy's idle timeout and well past what
+//! anyone will hold a tab open for. So submission and execution are separated.
+//! [`JobQueue::submit`] validates, persists a `Queued` record and returns an id
+//! synchronously; the work happens on a spawned task; the client polls
 //! [`JobQueue::status`].
 //!
-//! Status is written to disk on every transition, so a server restart mid-job
-//! leaves a readable record instead of a job that silently vanished. Jobs that
-//! were mid-flight at shutdown are reloaded as `Failed` rather than resumed:
-//! the browser they depended on is gone, and pretending otherwise would leave
-//! a job stuck in `Capturing` forever.
-
-#![forbid(unsafe_code)]
+//! Status is written to disk on every transition, so a restart mid-job leaves a
+//! readable record rather than a job that silently vanished. Jobs that were
+//! in-flight at shutdown reload as `Failed` rather than resumed: the browser
+//! they depended on is gone, and leaving one stuck in `Capturing` forever is
+//! worse than admitting it died.
 
 pub mod pipeline;
+pub mod status;
 pub mod store;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use thiserror::Error;
 use tokio::sync::RwLock;
-use tourcast_core::{
-    Attestation, CameraPath, CardSpec, Job, JobError, JobId, JobPhase, JobStatus, TourRef,
-    UnixMillis,
-};
+use tourcast_core::{parse_link, Aspect, Attestation, IngestError, Listing};
 
 pub use pipeline::{Pipeline, PipelineError, TourcastPipeline};
+pub use status::{now_millis, JobIdExt};
 pub use store::{FileStore, StoreError};
-
-/// Current wall-clock time in unix milliseconds.
-///
-/// Lives here rather than in `tourcast-core` because reading the clock is a
-/// native-only capability and core has to compile to wasm.
-pub fn now_millis() -> UnixMillis {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as UnixMillis)
-        .unwrap_or_default()
-}
+pub use tourcast_core::{Job, JobId, JobStatus, Phase, UnixMillis};
 
 /// Why a submission was rejected.
-#[derive(Debug, Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum QueueError {
-    /// The job itself was invalid.
+    /// The link could not be read as a Matterport reference.
     #[error(transparent)]
-    Job(#[from] JobError),
-
-    /// The tour link could not be parsed.
-    #[error(transparent)]
-    Tour(#[from] tourcast_core::ParseTourError),
+    Ingest(#[from] IngestError),
 
     /// Status could not be persisted.
     #[error(transparent)]
     Store(#[from] StoreError),
+
+    /// No job with the given id exists.
+    #[error("no job with id `{0}`")]
+    NotFound(JobId),
 }
 
 /// Handle passed into a running pipeline so it can report progress.
@@ -70,26 +55,34 @@ pub struct ProgressHandle {
 }
 
 impl ProgressHandle {
-    /// Record a phase transition, in memory and on disk.
-    pub async fn advance(&self, phase: JobPhase, detail: impl Into<String>) {
+    /// Record a stage transition: to disk first, then in memory.
+    ///
+    /// That order matters. A caller that can see a status must be able to
+    /// assume it is durable, so the write happens before the value becomes
+    /// observable. Publishing first would let a reader act on a status that a
+    /// crash could still erase.
+    pub async fn advance(&self, phase: Phase, detail: impl Into<String>) {
         let detail = detail.into();
-        let snapshot = {
-            let mut jobs = self.jobs.write().await;
-            let Some(job) = jobs.get_mut(&self.id) else {
+        let updated = {
+            let jobs = self.jobs.read().await;
+            let Some(job) = jobs.get(&self.id) else {
                 return;
             };
+            let mut job = job.clone();
             job.status.advance(phase, detail, now_millis());
-            job.clone()
+            job
         };
-        // A failed status write must not abort a job that is otherwise fine;
-        // the in-memory status stays authoritative for this process.
-        if let Err(error) = self.store.put(&snapshot).await {
-            tracing::warn!(target: "tourcast::jobs", %error, id = %self.id, "could not persist status");
+
+        // A failed write must not abort a job that is otherwise fine, so the
+        // in-memory status is still published; it just is not durable.
+        if let Err(error) = self.store.put(&updated).await {
+            tracing::warn!(id = %self.id, %error, "could not persist status");
         }
+        self.jobs.write().await.insert(self.id.clone(), updated);
     }
 }
 
-/// Accepts jobs, runs them in the background, and answers status queries.
+/// Accepts jobs, runs them in the background, answers status queries.
 pub struct JobQueue<P: Pipeline> {
     jobs: Arc<RwLock<HashMap<JobId, Job>>>,
     store: Arc<FileStore>,
@@ -111,8 +104,8 @@ impl<P: Pipeline> JobQueue<P> {
     pub async fn new(store: FileStore, pipeline: P) -> Result<Self, StoreError> {
         let mut jobs = store.load_all().await?;
 
-        // Anything that was mid-flight when the process died cannot be resumed:
-        // its browser is gone. Mark it failed so it is not stuck forever.
+        // Anything in-flight when the process died cannot be resumed: its
+        // browser is gone. Mark it failed so it is not stuck forever.
         for job in jobs.values_mut() {
             if !job.status.phase.is_terminal() {
                 job.status
@@ -132,20 +125,20 @@ impl<P: Pipeline> JobQueue<P> {
         })
     }
 
-    /// Validate and accept a job, returning immediately with its ID.
+    /// Validate and accept a job, returning immediately with its id.
     ///
-    /// The capture itself has not started when this returns, and will not
-    /// finish for minutes. Poll [`JobQueue::status`].
+    /// The capture has not started when this returns and will not finish for
+    /// minutes. Poll [`JobQueue::status`].
     pub async fn submit(
         &self,
         link: &str,
-        path: CameraPath,
-        cards: Vec<CardSpec>,
+        aspect: Aspect,
+        listing: Option<Listing>,
         rights: Attestation,
     ) -> Result<JobId, QueueError> {
-        let tour = TourRef::parse(link)?;
-        let id = JobId::new(uuid::Uuid::new_v4().to_string());
-        let job = Job::new(id.clone(), tour, path, cards, rights, now_millis())?;
+        let model = parse_link(link)?;
+        let id = JobId::generate();
+        let job = Job::new(id.clone(), model, aspect, listing, rights, now_millis());
 
         // Persist before spawning: if the process dies in between, the job is
         // recoverable as an interrupted record rather than lost entirely.
@@ -160,43 +153,49 @@ impl<P: Pipeline> JobQueue<P> {
         let pipeline = Arc::clone(&self.pipeline);
         let jobs = Arc::clone(&self.jobs);
         let store = Arc::clone(&self.store);
-        let spawned_id = id.clone();
+        let spawned = id.clone();
 
         tokio::spawn(async move {
             let outcome = pipeline.run(job, progress).await;
-            let snapshot = {
-                let mut guard = jobs.write().await;
-                let Some(job) = guard.get_mut(&spawned_id) else {
+
+            // Persist before publishing, as in `ProgressHandle::advance`: a
+            // terminal status a caller can see must already be on disk.
+            let updated = {
+                let guard = jobs.read().await;
+                let Some(job) = guard.get(&spawned) else {
                     return;
                 };
+                let mut job = job.clone();
                 match outcome {
                     Ok(output) => job.status.complete(output, now_millis()),
                     Err(error) => job.status.fail(error.to_string(), now_millis()),
                 }
-                job.clone()
+                job
             };
-            if let Err(error) = store.put(&snapshot).await {
-                tracing::error!(target: "tourcast::jobs", %error, id = %spawned_id, "could not persist final status");
+
+            if let Err(error) = store.put(&updated).await {
+                tracing::error!(id = %spawned, %error, "could not persist final status");
             }
+            jobs.write().await.insert(spawned.clone(), updated);
         });
 
         Ok(id)
     }
 
     /// Current status of a job.
-    pub async fn status(&self, id: &JobId) -> Result<JobStatus, JobError> {
+    pub async fn status(&self, id: &JobId) -> Result<JobStatus, QueueError> {
         self.jobs
             .read()
             .await
             .get(id)
             .map(|job| job.status.clone())
-            .ok_or_else(|| JobError::NotFound(id.clone()))
+            .ok_or_else(|| QueueError::NotFound(id.clone()))
     }
 
     /// Every known job, newest first.
     pub async fn list(&self) -> Vec<Job> {
         let mut jobs: Vec<Job> = self.jobs.read().await.values().cloned().collect();
-        jobs.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        jobs.sort_by_key(|job| std::cmp::Reverse(job.created_at));
         jobs
     }
 }
@@ -204,180 +203,173 @@ impl<P: Pipeline> JobQueue<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pipeline::PipelineError;
+    use camino::Utf8PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// A pipeline that succeeds without touching a browser, so the queue's own
-    /// behaviour is testable in CI where capture cannot run.
+    /// A pipeline that never touches a browser, so the queue's own behaviour
+    /// is testable in CI where capture cannot run.
     struct FakePipeline {
         runs: Arc<AtomicUsize>,
         fail: bool,
     }
 
     impl Pipeline for FakePipeline {
-        async fn run(&self, job: Job, progress: ProgressHandle) -> Result<String, PipelineError> {
+        async fn run(
+            &self,
+            job: Job,
+            progress: ProgressHandle,
+        ) -> Result<Utf8PathBuf, PipelineError> {
             self.runs.fetch_add(1, Ordering::SeqCst);
-            progress.advance(JobPhase::Capturing, "fake capture").await;
+            progress.advance(Phase::Capturing, "fake capture").await;
             if self.fail {
                 return Err(PipelineError::Cancelled);
             }
-            Ok(format!("out/{}.mp4", job.id))
+            Ok(Utf8PathBuf::from(format!("out/{}.mp4", job.id)))
         }
     }
 
-    async fn queue(fail: bool) -> (JobQueue<FakePipeline>, Arc<AtomicUsize>, tempdir::TempDir) {
-        let dir = tempdir::TempDir::new();
-        let runs = Arc::new(AtomicUsize::new(0));
-        let pipeline = FakePipeline {
-            runs: Arc::clone(&runs),
+    /// Minimal scratch directory; avoids a dev-dependency for a few uses.
+    struct TempDir(Utf8PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            // Tests run in parallel in one process, so the pid and the
+            // millisecond clock are not enough to keep names apart: two tests
+            // starting in the same millisecond shared a directory and deleted
+            // each other's records on drop.
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let unique = format!(
+                "tourcast-jobs-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::SeqCst)
+            );
+            let path = Utf8PathBuf::from_path_buf(std::env::temp_dir())
+                .unwrap()
+                .join(unique);
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn pipeline(runs: &Arc<AtomicUsize>, fail: bool) -> FakePipeline {
+        FakePipeline {
+            runs: Arc::clone(runs),
             fail,
-        };
-        let store = FileStore::new(dir.path().to_path_buf());
-        let queue = JobQueue::new(store, pipeline).await.unwrap();
-        (queue, runs, dir)
-    }
-
-    /// Minimal scratch-directory helper; avoids a dev-dependency for three uses.
-    mod tempdir {
-        use std::path::{Path, PathBuf};
-
-        pub struct TempDir(PathBuf);
-
-        impl TempDir {
-            pub fn new() -> Self {
-                let unique = format!(
-                    "tourcast-test-{}-{:?}",
-                    std::process::id(),
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap()
-                        .as_nanos()
-                );
-                let path = std::env::temp_dir().join(unique);
-                std::fs::create_dir_all(&path).unwrap();
-                Self(path)
-            }
-
-            pub fn path(&self) -> &Path {
-                &self.0
-            }
-        }
-
-        impl Drop for TempDir {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
         }
     }
 
     async fn settle<P: Pipeline>(queue: &JobQueue<P>, id: &JobId) -> JobStatus {
-        for _ in 0..200 {
+        for _ in 0..300 {
             let status = queue.status(id).await.unwrap();
             if status.phase.is_terminal() {
                 return status;
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        panic!("job did not reach a terminal phase");
-    }
-
-    #[tokio::test]
-    async fn submit_returns_before_the_work_finishes() {
-        let (queue, _runs, _dir) = queue(false).await;
-        let id = queue
-            .submit(
-                "https://my.matterport.com/show/?m=SxQL3iGyoDo",
-                CameraPath::unverified_default(),
-                vec![],
-                Attestation::PreviewOnly,
-            )
-            .await
-            .unwrap();
-
-        // The point of the queue: an ID exists immediately.
-        let status = queue.status(&id).await.unwrap();
-        assert!(!status.phase.is_terminal() || status.phase == JobPhase::Complete);
+        panic!("job never reached a terminal phase");
     }
 
     #[tokio::test]
     async fn a_submitted_job_runs_to_completion() {
-        let (queue, runs, _dir) = queue(false).await;
+        let dir = TempDir::new();
+        let runs = Arc::new(AtomicUsize::new(0));
+        let queue = JobQueue::new(FileStore::new(dir.0.clone()), pipeline(&runs, false))
+            .await
+            .unwrap();
+
         let id = queue
             .submit(
-                "SxQL3iGyoDo",
-                CameraPath::unverified_default(),
-                vec![],
+                "https://my.matterport.com/show/?m=TpHDzFKGCGi",
+                Aspect::Vertical,
+                None,
                 Attestation::PreviewOnly,
             )
             .await
             .unwrap();
 
         let status = settle(&queue, &id).await;
-        assert_eq!(status.phase, JobPhase::Complete);
+        assert_eq!(status.phase, Phase::Complete);
         assert!(status.output.is_some());
         assert_eq!(runs.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
     async fn a_failing_pipeline_records_the_error() {
-        let (queue, _runs, _dir) = queue(true).await;
+        let dir = TempDir::new();
+        let runs = Arc::new(AtomicUsize::new(0));
+        let queue = JobQueue::new(FileStore::new(dir.0.clone()), pipeline(&runs, true))
+            .await
+            .unwrap();
+
         let id = queue
             .submit(
-                "SxQL3iGyoDo",
-                CameraPath::unverified_default(),
-                vec![],
+                "TpHDzFKGCGi",
+                Aspect::Square,
+                None,
                 Attestation::PreviewOnly,
             )
             .await
             .unwrap();
 
         let status = settle(&queue, &id).await;
-        assert_eq!(status.phase, JobPhase::Failed);
+        assert_eq!(status.phase, Phase::Failed);
         assert!(status.error.is_some());
     }
 
     #[tokio::test]
-    async fn an_invalid_link_is_rejected_synchronously() {
-        let (queue, runs, _dir) = queue(false).await;
+    async fn an_invalid_link_is_rejected_synchronously_and_runs_nothing() {
+        let dir = TempDir::new();
+        let runs = Arc::new(AtomicUsize::new(0));
+        let queue = JobQueue::new(FileStore::new(dir.0.clone()), pipeline(&runs, false))
+            .await
+            .unwrap();
+
         let err = queue
             .submit(
                 "https://example.com/not-a-tour",
-                CameraPath::unverified_default(),
-                vec![],
+                Aspect::Landscape,
+                None,
                 Attestation::PreviewOnly,
             )
             .await
             .unwrap_err();
-        assert!(matches!(err, QueueError::Tour(_)));
-        assert_eq!(runs.load(Ordering::SeqCst), 0, "nothing should have run");
+
+        assert!(matches!(err, QueueError::Ingest(_)));
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]
     async fn status_of_an_unknown_job_is_not_found() {
-        let (queue, _runs, _dir) = queue(false).await;
+        let dir = TempDir::new();
+        let runs = Arc::new(AtomicUsize::new(0));
+        let queue = JobQueue::new(FileStore::new(dir.0.clone()), pipeline(&runs, false))
+            .await
+            .unwrap();
+
         let err = queue.status(&JobId::new("nope")).await.unwrap_err();
-        assert!(matches!(err, JobError::NotFound(_)));
+        assert!(matches!(err, QueueError::NotFound(_)));
     }
 
     #[tokio::test]
-    async fn status_survives_a_restart_and_interrupted_jobs_are_failed() {
-        let dir = tempdir::TempDir::new();
+    async fn status_survives_a_restart() {
+        let dir = TempDir::new();
+        let runs = Arc::new(AtomicUsize::new(0));
+
         let id = {
-            let store = FileStore::new(dir.path().to_path_buf());
-            let queue = JobQueue::new(
-                store,
-                FakePipeline {
-                    runs: Arc::new(AtomicUsize::new(0)),
-                    fail: false,
-                },
-            )
-            .await
-            .unwrap();
+            let queue = JobQueue::new(FileStore::new(dir.0.clone()), pipeline(&runs, false))
+                .await
+                .unwrap();
             let id = queue
                 .submit(
-                    "SxQL3iGyoDo",
-                    CameraPath::unverified_default(),
-                    vec![],
+                    "TpHDzFKGCGi",
+                    Aspect::Vertical,
+                    None,
                     Attestation::PreviewOnly,
                 )
                 .await
@@ -386,19 +378,41 @@ mod tests {
             id
         };
 
-        // A fresh queue over the same directory: the record is still there.
-        let store = FileStore::new(dir.path().to_path_buf());
-        let reloaded = JobQueue::new(
-            store,
-            FakePipeline {
-                runs: Arc::new(AtomicUsize::new(0)),
-                fail: false,
-            },
-        )
-        .await
-        .unwrap();
+        // A fresh queue over the same directory still knows about the job.
+        let reloaded = JobQueue::new(FileStore::new(dir.0.clone()), pipeline(&runs, false))
+            .await
+            .unwrap();
+        assert_eq!(reloaded.status(&id).await.unwrap().phase, Phase::Complete);
+    }
 
-        let status = reloaded.status(&id).await.unwrap();
-        assert_eq!(status.phase, JobPhase::Complete);
+    #[tokio::test]
+    async fn a_job_interrupted_by_a_restart_is_failed_not_left_running() {
+        let dir = TempDir::new();
+
+        // Hand-write a record stuck mid-capture, as a crash would leave it.
+        let store = FileStore::new(dir.0.clone());
+        let mut job = Job::new(
+            JobId::generate(),
+            tourcast_core::ModelId::new("TpHDzFKGCGi").unwrap(),
+            Aspect::Vertical,
+            None,
+            Attestation::PreviewOnly,
+            0,
+        );
+        job.status.advance(Phase::Capturing, "mid-flight", 1);
+        store.put(&job).await.unwrap();
+
+        let runs = Arc::new(AtomicUsize::new(0));
+        let queue = JobQueue::new(FileStore::new(dir.0.clone()), pipeline(&runs, false))
+            .await
+            .unwrap();
+
+        let status = queue.status(&job.id).await.unwrap();
+        assert_eq!(status.phase, Phase::Failed);
+        assert_eq!(
+            runs.load(Ordering::SeqCst),
+            0,
+            "it must not be silently re-run"
+        );
     }
 }

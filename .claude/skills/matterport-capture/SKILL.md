@@ -1,86 +1,117 @@
 ---
 name: matterport-capture
-description: Working on the Playwright capture sidecar or the tourcast-capture crate — recording Matterport walkthroughs, camera paths, sweep navigation, WebGL/headed-browser constraints. Use before touching capture/ or crates/tourcast-capture.
+description: Use when ingesting a Matterport link, choosing Showcase URL parameters, or designing a camera path for walkthrough footage. Covers which parameters strip the UI for clean capture, why the sidecar runs headed, and how an experienced agent sequences rooms.
 ---
 
 # Matterport capture
 
-## The one rule
+## Link forms to accept
 
-**Capture runs headed. Always.**
+`tourcast_core::parse_link` accepts three shapes: a full Showcase URL, an
+mpembed URL, and a bare 11-character model id. Do not add hosts to
+`KNOWN_HOSTS` without checking that the `m=` parameter means the same thing
+there.
 
-Matterport renders the space with WebGL. Headless Chromium has no GPU and falls
-back to SwiftShader software rasterisation. The result is one of:
+## URL parameters that matter for capture
 
-- a tour that never finishes loading,
-- single-digit fps with visible tearing, or
-- a black canvas with UI chrome drawn over it.
+These are the ones that change whether footage looks like video or like a
+screen recording. Defaults live in `ShowcaseOptions::default()`.
 
-All three produce a video file of roughly the right length containing nothing
-usable, which is why this fails *loudly* in two places instead of degrading:
+| Param | Value | Effect |
+|---|---|---|
+| `portal` | `0` | Hides the navigation rings on the floor. **The single highest-impact one** — floating circles are the tell that this is a virtual tour. |
+| `mls` | `2` | Strips branding and removes the top-left About panel after load. |
+| `hl` | `2` | Keeps the highlight reel collapsed. Only works if the reel has no 360 view; otherwise it falls back to `hl=1`. |
+| `mt` | `0` | Hides Mattertags. |
+| `help` | `0` | Suppresses the first-run help overlay. |
+| `gt` | `0` | Hides guided tour buttons. |
+| `play` | `1` | Autostarts. Redundant for direct links, needed in iframes. |
 
-- `capture/src/capture.mjs` hard-codes `headless: false` and exits non-zero when
-  `DISPLAY` is unset.
-- `tourcast_capture::Capturer::new` returns `CaptureError::NoDisplay` before
-  spawning anything, so a misconfigured host fails in milliseconds rather than
-  after a multi-minute capture.
+Leave `dh` and `qs` at their defaults. The dollhouse fly-in is the best
+opening shot available and `qs=1` would skip it.
 
-Do not add a headless flag, a `--ci` mode, or an environment override. Someone
-will switch it on to make a pipeline green and the corruption is silent.
+## Why the sidecar runs headed
 
-**Corollary: capture cannot run in CI.** `make check` must never invoke it. Real
-captures live behind `make capture-smoke`, which requires `DISPLAY`.
+Matterport is WebGL. Headless Chromium falls back to SwiftShader software
+rasterization and renders at single-digit frames per second. Footage is
+unusable. Never set `headless: true` in `capture/src/record.ts`.
 
-## Xvfb is not a full answer
+For the same reason, capture cannot run in a CI container without a GPU.
+Gate any capture-dependent test behind a feature flag or mark it ignored.
 
-`xvfb-run` provides a display, so the sidecar will start. Xvfb still has no GPU,
-so you are back to software rendering unless the host exposes one. Use it only
-on a GPU host.
+## Camera path
 
-## Protocol between crate and sidecar
+Matterport moves sweep to sweep, so model the path as discrete beats, not
+continuous camera position. `Beat::Advance`, `Beat::Rotate`, `Beat::Hold`.
 
-The crate spawns `node capture/src/capture.mjs --headed --request '<json>'` and
-reads newline-delimited JSON from stdout. Events are
-`tourcast_capture::CaptureProgress`:
+Sequencing that reads well, in order:
 
-```json
-{"event":"loading"}
-{"event":"ready"}
-{"event":"waypoint","index":0,"total":5,"label":"Entry"}
-{"event":"finished","output":"/path/to/walkthrough.mp4"}
-```
+1. **Open on the dollhouse.** Hold ~6s through the fly-in, rotate ~40
+   degrees, hold 2s. Buyers cannot read a floor plan but understand a
+   doll's house instantly.
+2. **Enter through the front door.** People need to arrive somewhere.
+   Starting mid-room disorients.
+3. **One pause per room**, ending on that room's best feature.
+4. **Walk a loop** where the plan allows. A loop teaches the layout;
+   backtracking does not.
+5. **Master suite last**, before any exterior. It is the closing argument.
 
-Unparseable stdout lines are logged at debug and ignored, so the sidecar can
-print diagnostics freely. Anything the caller must act on goes in an event or
-on stderr.
+Do not rotate a full 360 in each room. It reads as nervous and induces
+motion sickness. Rotate to a feature, stop, hold.
 
-## Camera paths
+Holds should be 2–4s. Under 2s the viewer cannot take the room in; over 4s
+without narration feels dead.
 
-Two things to keep straight:
+## Rights
 
-1. **The default path is a guess.** Nobody has opened the reference tour to
-   check its room order. `CameraPath::unverified_default` carries
-   `Provenance::Unverified` and deliberately does not name rooms — a test in
-   `camera.rs` enforces that. If you write a path that names rooms, you are
-   asserting you checked. Mark it `Provenance::Verified { model_id }` and say
-   which tour.
+A Matterport link being publicly viewable does not grant the right to
+record it and republish the footage commercially. For any tour the operator
+does not own — builder model homes especially — get written permission
+before shipping content. Surface this in the UI at ingest.
 
-2. **Sweep addressing does not work yet.** Moving to a specific sweep ID needs
-   the Matterport Showcase SDK, which needs an application key. Without one the
-   sidecar uses keyboard navigation and follows the tour's own ordering. A
-   waypoint's `sweep` field is accepted, logged as unhonoured on stderr, and
-   otherwise ignored. Wiring up the SDK is the highest-value fix in this area.
 
-## URL parameters
+## The DISPLAY guard
 
-`TourRef::capture_url` appends `play=1&qs=1&help=0&brand=0`. These suppress the
-splash screen, help overlay and branding, all of which would otherwise be burned
-into the footage. If you change them, re-check a real capture — some are
-undocumented and Matterport changes them.
+Both sides refuse to start without a display, and both do it *before*
+launching anything:
 
-## Checklist before you commit
+- `capture/src/record.ts` throws from `requireDisplay()`.
+- `tourcast_capture::capture` returns `CaptureError::NoDisplay`.
 
-- [ ] `make sidecar-check` (syntax only, launches nothing)
-- [ ] `make check` still green and still does not invoke capture
-- [ ] If you changed navigation, a real `make capture-smoke` on a GPU host
-- [ ] No headless option introduced anywhere
+This is not belt-and-braces for its own sake. A capture is minutes of
+wall-clock; discovering a missing display halfway through wastes all of it,
+and the failure would otherwise be silent — Playwright starts happily on a
+display-less host and Matterport then renders through SwiftShader, producing
+a video file of the right length containing nothing usable.
+
+`xvfb-run` provides a display, so the guard passes, but Xvfb has no GPU. Use
+it only on a host that exposes one.
+
+## The default camera path is a guess
+
+`default_walkthrough()` has a deliberate *shape* — hold, rotate, advance,
+hold — that matches how Matterport moves sweep to sweep, and it opens on a
+hold so the dollhouse fly-in is the first thing the viewer sees. A test
+enforces that.
+
+The *ordering* is not verified: nobody has opened the reference tour to check
+its room order. That is why the beats are relative moves rather than named
+rooms, and why `default_walkthrough_provenance()` returns
+`Provenance::Unverified`. If you write a path that assumes a specific room
+order, you are asserting you checked it — return
+`Provenance::Verified { model_id }` and say which tour.
+
+## The sidecar is compiled, not interpreted
+
+`tourcast_capture::capture` runs `node capture/dist/record.js`, not the
+TypeScript source. A fresh checkout has no `dist/`, so capture fails until
+`make sidecar-build` runs. `make tools` and `make capture-smoke` both handle
+it. If you edit `src/record.ts`, rebuild before capturing — otherwise you are
+testing the previous version and will not be told.
+
+## Jobs, not requests
+
+Capture is driven through `tourcast-jobs`, not called inline from a handler:
+it takes minutes, past any request timeout. If you add a stage, add a
+`Phase` in `tourcast_core::job`, update `progress()` and `label()`, and
+report it through `ProgressHandle::advance` so the UI moves.

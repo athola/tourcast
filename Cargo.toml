@@ -2,10 +2,11 @@
 resolver = "2"
 members = [
     "crates/tourcast-core",
-    "crates/tourcast-capture",
-    "crates/tourcast-cards",
-    "crates/tourcast-render",
     "crates/tourcast-jobs",
+    "crates/tourcast-capture",
+    "crates/tourcast-render",
+    "crates/tourcast-video",
+    "crates/tourcast-cli",
     "crates/tourcast-web",
 ]
 
@@ -14,47 +15,33 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.90"
 license = "MIT"
-repository = "https://github.com/athola/tourcast"
 
-# Dependency versions below were resolved against crates.io, not written from
-# memory. See docs/DEPENDENCIES.md for how to re-resolve them.
+# Versions below were resolved against crates.io and are pinned; Cargo.lock is
+# committed and `make check` passes --locked.
 #
-# The four leptos crates MUST stay on the same minor (0.8). A mismatch surfaces
-# as trait-resolution errors deep inside the `view!` macro that read as though
-# they have nothing to do with versioning. They are pinned exactly for that
-# reason -- loosen them only together.
+# The four leptos crates MUST stay on the same minor. They release
+# independently so their patch numbers diverge, but a minor mismatch surfaces
+# as trait-resolution errors inside the `view!` macro that read as unrelated to
+# versioning. Exact pins make that unhittable by accident; move all four
+# together.
 [workspace.dependencies]
+anyhow = "1.0.104"
+thiserror = "2.0.20"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "process", "fs", "sync", "time"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+url = "2.5.8"
+clap = { version = "4.6.6", features = ["derive"] }
+uuid = { version = "1.26.0", features = ["v4"] }
+camino = { version = "1.2.1", features = ["serde1"] }
 leptos = "=0.8.20"
 leptos_axum = "=0.8.10"
 leptos_router = "=0.8.15"
-leptos_meta = "=0.8.6"
-
 axum = "0.8.9"
-tokio = "1.53.1"
-tower = "0.5.3"
-tower-http = "0.7.1"
-http = "1.5.0"
-
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
-thiserror = "2.0.20"
-url = "2.5.8"
-
-anyhow = "1.0.104"
-tracing = "0.1.44"
-tracing-subscriber = "0.3.23"
-uuid = "1.26.0"
-
-wasm-bindgen = "0.2.128"
-console_error_panic_hook = "0.1.7"
-
-tourcast-core = { path = "crates/tourcast-core" }
-tourcast-capture = { path = "crates/tourcast-capture" }
-tourcast-cards = { path = "crates/tourcast-cards" }
-tourcast-render = { path = "crates/tourcast-render" }
-tourcast-jobs = { path = "crates/tourcast-jobs" }
+tower-http = { version = "0.7.1", features = ["fs", "trace"] }
 
 [profile.release]
-opt-level = "z"
-lto = true
+lto = "thin"
 codegen-units = 1

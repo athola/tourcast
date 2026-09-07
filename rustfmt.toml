@@ -1,0 +1,7 @@
+edition = "2021"
+max_width = 100
+
+# `imports_granularity` and `group_imports` were set here but are nightly-only
+# rustfmt options. On the stable toolchain this repo pins they are ignored with
+# a warning on every `cargo fmt`, so they are left out rather than left to make
+# noise. Re-add them only alongside a nightly fmt job.

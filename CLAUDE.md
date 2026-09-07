@@ -1,140 +1,132 @@
-# CLAUDE.md
+# Tourcast
 
-Constraints and context for working on tourcast. Read this before changing
-anything; several of the rules below look arbitrary and are not.
+Ingests a Matterport link and produces social-ready video: captured
+walkthrough footage, Typst-rendered cards, assembled with ffmpeg.
 
-## What this is
+## Before you start
 
-Ingests a Matterport link and produces social-ready video: captured walkthrough
-footage, Typst-rendered cards, assembled with ffmpeg. Six Rust crates plus a
-Node/Playwright sidecar.
+Read the skill that covers what you are touching. They are in
+`.claude/skills/`:
 
-```
-crates/tourcast-core      shared domain types + parsing  (wasm-compatible)
-crates/tourcast-capture   drives the headed Playwright sidecar
-crates/tourcast-cards     renders Typst cards to PNG overlays
-crates/tourcast-render    assembles footage + overlays with ffmpeg
-crates/tourcast-jobs      async job queue with persisted status
-crates/tourcast-web       Leptos front end + axum server
-capture/                  the Playwright sidecar (Node, ESM)
-cards/templates/          Typst card templates
-```
+- `matterport-capture` — link ingest, Showcase URL parameters, camera paths
+- `typst-cards` — anything under `typst/`, the render data contract
+- `rust-leptos-workspace` — crates, features, the ssr/hydrate split
+- `webapp-testing` — driving Playwright (vendored from anthropics/skills)
+- `frontend-design`, `brand-guidelines` — visual work (vendored)
+
+## Commands
+
+`make help` lists everything. The ones that matter:
+
+- `make check` — what CI runs: format, lint, typecheck, test
+- `make dev` — Leptos with hot reload
+- `make tools` — install the toolchain
+- `make tools-report` — which external binaries are actually present
+- `make capture-smoke` — a real capture. Needs a display. Never in CI.
 
 ## Hard constraints
 
-### 1. The capture sidecar must run headed
+- **The capture sidecar must run headed.** Matterport is WebGL; headless
+  falls back to software rendering and the footage is unusable. This also
+  means capture cannot run in CI.
 
-Matterport renders through WebGL. Headless Chromium has no GPU and falls back to
-SwiftShader software rasterisation, which produces footage that is unusable:
-the tour stalls, renders at single-digit fps, or comes back as a black canvas.
+  Enforced in two places, both of which fail fast rather than degrade:
+  `capture/src/record.ts` hard-codes `headless: false` and throws when
+  `DISPLAY` is unset, and `tourcast_capture::capture` returns
+  `CaptureError::NoDisplay` before spawning anything. Do not add a headless
+  switch — someone will flip it to make a pipeline green, and the corruption
+  is silent: a video file of the right length containing nothing usable.
 
-`capture/src/capture.mjs` therefore hard-codes `headless: false` and refuses to
-start when `DISPLAY` is unset. `tourcast_capture::Capturer::new` refuses for the
-same reason, before spending minutes of wall-clock discovering it.
+- **`tourcast-core` must stay wasm-compatible.** No tokio, no filesystem, no
+  clock, no `uuid` (its v4 generator needs a getrandom backend on wasm). The
+  browser uses its parser *and* its job-status types. Ids are minted in
+  `tourcast-jobs` via `JobIdExt::generate`; timestamps are `UnixMillis`
+  supplied by the caller.
 
-**Do not add a headless option.** It would eventually get switched on to make CI
-green, and the failure mode is silent: you get a video file of the right length
-containing nothing usable.
+- **Typecheck twice.** Native and wasm32 disagree exactly when a native-only
+  crate leaks into shared code, and the native build will not warn you.
+  `make typecheck-wasm` checks `tourcast-core` explicitly, not just
+  `tourcast-web` — checking only the web crate would let a leak into core go
+  unnoticed until the browser bundle broke.
 
-**Capture cannot run in CI.** `make check` does not invoke it. Keep it that way.
-The real-capture path lives behind `make capture-smoke`, which requires a
-display.
-
-### 2. tourcast-core must stay wasm-compatible
-
-The browser uses core's parser, so core compiles to `wasm32-unknown-unknown`.
-That rules out, in core only:
-
-- `tokio` and any async runtime
-- `std::fs`, `std::process`, `std::net`
-- clock reads (`SystemTime::now`) — timestamps are `i64` unix-millis supplied
-  by the caller, see `UnixMillis`
-- `uuid`'s v4 generator, which needs a getrandom backend feature on wasm. Job
-  IDs are minted server-side in `tourcast-jobs` and passed in as strings.
-
-### 3. Typecheck twice
-
-```
-make typecheck-rust
-make typecheck-wasm
-```
-
-These disagree exactly when a native-only crate leaks into shared code, and the
-native build alone will not tell you. This is not theoretical — adding
-`uuid = { features = ["v4"] }` to core passes `typecheck-rust` and fails
-`typecheck-wasm` with a `compile_error!` about randomness sources. Both targets
-are in `make check`.
+- **Recording a public tour is not permission to republish it.** Modelled in
+  the type system, not left to this paragraph: `tourcast_core::Attestation`
+  has `Owner`, `Licensed` and `PreviewOnly`; `PreviewOnly` is the `Default`
+  and the restrictive option; both the web form and `tourcast build --rights`
+  fall back to it for unrecognised input; and `requires_watermark()` drives a
+  burned-in ffmpeg watermark on the final cut. If you add an output path,
+  gate it on `Job::may_publish`.
 
 ## Dependency versions
 
-Pinned in the workspace `Cargo.toml` and resolved against crates.io, not
-recalled. See `docs/DEPENDENCIES.md` for how to re-resolve them.
+Resolved against crates.io and pinned; `Cargo.lock` and
+`capture/package-lock.json` are both committed, and `make check` passes
+`--locked`.
 
-**The four leptos crates must stay on the same minor version.** `leptos`,
-`leptos_axum`, `leptos_router` and `leptos_meta` are pinned exactly (`=0.8.x`)
-for this reason. A mismatch surfaces as trait-resolution errors deep inside the
-`view!` macro that read as though they have nothing to do with versioning, and
-you will lose an afternoon to it. Loosen them only together.
+**The leptos crates must stay on the same minor.** `leptos`, `leptos_axum`
+and `leptos_router` are pinned exactly (`=0.8.x`). They release
+independently so their patch numbers diverge, but a minor mismatch surfaces
+as trait-resolution errors inside the `view!` macro that read as unrelated to
+versioning. Move all three together, then run both typechecks.
 
-Current: leptos 0.8.20, leptos_axum 0.8.10, leptos_router 0.8.15,
-leptos_meta 0.8.6.
+The toolchain is `stable`, not a pin. It was pinned to 1.82, which cannot
+build the current dependency graph at all: cargo 1.82 rejects any transitive
+crate published with edition 2024 (`idna_adapter`, reached via `url`), and
+the error names that crate rather than the pin — so it reads as a broken
+dependency rather than a stale toolchain.
 
 ## Leptos API notes
 
-Everything in `crates/tourcast-web/src/app.rs` was written against the resolved
-0.8 API, verified against the crate source rather than recalled. Two things that
-bite:
+`#[server]` generates a struct from the function name in PascalCase. A server
+fn named `job_status` would generate `JobStatus`, colliding with the domain
+type, so the status endpoint is `job_progress` with an explicit
+`#[server(JobProgressQuery)]`. Name server fns so their PascalCase form does
+not collide with an imported type.
 
-- `#[server]` generates a struct named after the function in PascalCase. A
-  server fn called `job_status` generates `JobStatus`, which collides with the
-  domain type. This is why the status server fn is `fetch_job_status`.
-- Effects do not run during SSR, so the client-only polling timer in
-  `JobProgress` is safe inside `Effect::new`.
+Effects do not run during SSR, so the client-only polling timer in
+`JobProgress` is safe inside `Effect::new`.
 
-## Rights: a product constraint, not a disclaimer
+## Architecture
 
-**A publicly viewable Matterport tour is not licensed for commercial
-republication.** Being able to view a space and being allowed to cut its
-footage into a marketing video are different things, and only the second needs
-permission from the rights holder.
+```
+link ──► tourcast-core      parse + validate + job types, wasm-safe
+         tourcast-jobs   ──► async queue, status persisted to disk
+         tourcast-capture ──► capture/ (Playwright, headed, Node)
+         tourcast-render  ──► typst CLI ──► cards as PNG
+         tourcast-video   ──► ffmpeg ──► final cut
+         tourcast-web        Leptos + Axum ingest UI
+         tourcast-cli        `tourcast` binary
+```
 
-This is modelled in the type system rather than written in a README:
-
-- `tourcast_core::rights::Attestation` has three bases: `Owner`, `Licensed`,
-  and `PreviewOnly`.
-- `Job` cannot be constructed without one.
-- `PreviewOnly` is the `Default`, and it is the restrictive option. The web form
-  falls back to it for any unrecognised input rather than to a permissive one.
-- `Attestation::requires_watermark` drives the Typst watermark, so an unlicensed
-  cut is visibly marked once it leaves the pipeline.
-
-If you add an output path — export, upload, share link — gate it on
-`Job::may_publish`. Do not weaken the default.
+`tourcast-jobs` exists because a capture takes minutes, far past any request
+timeout. `start_job` validates, persists a `Queued` record, spawns the work
+and returns an id; the client polls `job_progress`. Status is written on
+every transition, and jobs in-flight at shutdown reload as `Failed` rather
+than resumed — their browser is gone, and leaving one stuck in `Capturing`
+forever is worse than admitting it died.
 
 ## Known gaps
 
-These are real and currently unaddressed. Do not paper over them.
-
-- **The default camera path is a guess.** Nobody has opened the reference tour
-  to check its room order. `CameraPath::unverified_default` is deliberately
-  marked `Provenance::Unverified` and deliberately does *not* name rooms; a test
-  enforces that. Replace it with a `Provenance::Verified` path once someone has
-  actually walked the tour.
-- **Sweep addressing needs a Matterport SDK key.** Without one the sidecar
-  drives the tour with keyboard navigation and follows the tour's own ordering,
-  so a waypoint's `sweep` field is accepted but not honoured. This is the
-  biggest gap in the capture path.
-- **`typst` and `ffmpeg` are not vendored.** They must be on `PATH`. `make
-  tools` reports what is present.
-- **Card rendering and assembly are untested end to end**, because both need
-  binaries that CI does not have. The unit tests cover the filter-graph
-  construction and the error paths, not a real render.
-
-## Running the checks
-
-```
-make check          # everything CI runs: fmt, both typechecks, clippy, tests
-make tools          # which external binaries are present
-make sidecar-install # npm install + playwright chromium
-make capture-smoke  # real capture; needs DISPLAY. Never in CI.
-```
+- **The default camera path is a guess.** The beat *shape* (hold, rotate,
+  advance, hold) is deliberate and matches how Matterport moves. The
+  ordering is not: nobody has opened the reference tour to check its room
+  order. `default_walkthrough_provenance()` returns
+  `Provenance::Unverified` and a test enforces it. Replace with
+  `Provenance::Verified { model_id }` once someone has walked the tour.
+- **The sidecar must be compiled before any capture.** It is TypeScript and
+  node runs `capture/dist/record.js`, so a fresh checkout cannot capture until
+  `make sidecar-build` has run. `make tools` does it; `make capture-smoke`
+  depends on it; and `tourcast_capture::capture` checks for the file and
+  returns `CaptureError::SidecarMissing` naming the fix, rather than letting
+  it surface as a node module-resolution error.
+- **The web form collects no listing facts**, so jobs submitted from the
+  browser produce footage with no end card (`Job::listing` is `None`). The
+  CLI's `build` takes `--listing`. Inventing listing details would be worse
+  than omitting the card.
+- **`typst` and `ffmpeg` are not vendored** and are absent from CI, so
+  `typecheck-typst` and everything downstream of `tourcast-render` are
+  unverified end to end. What is tested is the ffmpeg filter-graph
+  construction, which is the part that can be checked without the binary.
+- **The watermark filter is untested against real ffmpeg.** `drawtext` needs
+  a fontconfig-resolvable font; the filter string is unit-tested, the render
+  is not.

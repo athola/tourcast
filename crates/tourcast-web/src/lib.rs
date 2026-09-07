@@ -1,11 +1,10 @@
-//! tourcast web front end and server.
+//! Leptos client and server for the ingest interface.
 
 pub mod app;
 
 #[cfg(feature = "ssr")]
 pub mod server;
 
-/// Browser entry point, called by the generated wasm glue.
 #[cfg(feature = "hydrate")]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn hydrate() {

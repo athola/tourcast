@@ -1,75 +1,109 @@
 ---
 name: typst-cards
-description: Working on Typst card templates in cards/templates/ or the tourcast-cards crate — card layout, overlay geometry, watermarking, typst CLI invocation. Use before editing .typ files or crates/tourcast-cards.
+description: Use when editing anything under typst/, adding a card template, or changing how tourcast-render invokes the Typst CLI. Covers the data contract, page sizing for pixel-exact output, brand tokens, and print bleed.
 ---
 
 # Typst cards
 
-Cards are transparent PNG overlays composited onto the walkthrough footage by
-ffmpeg. They are rendered by invoking the `typst` CLI as a subprocess rather
-than linking a library, so template edits do not need a Rust rebuild.
+## Data contract
 
-## Geometry — do not change one number in isolation
+`tourcast-render` writes the `Listing` struct to a JSON file and passes its
+path as `--input data=<path>`. Templates read it with `listing()` from
+`typst/lib/brand.typ`.
 
-| Thing | Value | Where |
-| --- | --- | --- |
-| Page | 540pt x 960pt | `cards/templates/common.typ` |
-| Render density | 144 ppi | `--ppi` in `crates/tourcast-cards/src/lib.rs` |
-| Result | 1080 x 1920 px | matches `CaptureRequest::social` |
+`sys.inputs` values are always strings. Convert with `int()` or `float()`
+before arithmetic. This is why the listing arrives as a JSON file rather
+than as a pile of `--input` flags — numbers stay numbers.
 
-540pt at 144ppi is exactly 1080px. The 2x over the video's pixel dimensions is
-deliberate: it supersamples text so it stays crisp over moving footage.
+Any field added to `Listing` in `tourcast-core` must be added to every
+template that reads it, or Typst fails at compile time with a field access
+error. That failure is caught by `make typecheck-typst`.
 
-Change the page size **and** the ppi together, or ffmpeg will silently scale
-your overlays and you will get soft text with no error anywhere.
+## Page sizing
 
-Backgrounds must stay `fill: none`. A card with an opaque page covers the video.
+Typst pages are physical, not pixel. Output pixel dimensions are page size
+times PPI. `ppi_for()` in `tourcast-render` and the page declarations in the
+templates must agree, or cards come out the wrong size.
 
-## Passing data in
+When adding an aspect ratio, update `Aspect::dimensions()`, `ppi_for()`, and
+the template's `#set page` together.
 
-Values arrive as CLI inputs and are read through the `input` helper:
+## Brand tokens
+
+All colour and font values live in `typst/lib/brand.typ`. Never hardcode a
+colour in a template. A rebrand should be one edit to that file.
+
+`title-safe` is the inset that keeps text clear of platform chrome —
+caption bars, profile overlays. Vertical formats need it most; Reels and
+TikTok both cover the bottom ~15%.
+
+## Print vs screen
+
+Business cards render at 3.75in x 2.25in: a 3.5x2 card plus 0.125in bleed
+per side. Background art must run to the page edge, text must stay 0.125in
+inside the trim line on top of the bleed. Printers trim inconsistently and
+text near the edge gets cut.
+
+Screen cards (end card, lower third) have no bleed but do have title-safe
+insets. Do not confuse the two.
+
+The lower third renders with `fill: none` for a transparent PNG, then gets
+composited in ffmpeg. Do not give it a background.
+
+
+## The watermark is at the video layer, not the card layer
+
+A publicly viewable Matterport tour is not licensed for commercial
+republication, so cuts produced without rights are watermarked. That mark is
+applied by `tourcast-video` as an ffmpeg `drawtext` filter over the finished
+cut, **not** by these templates.
+
+That placement is deliberate: the cut is what gets uploaded, and a card-level
+mark would only cover the seconds the card is on screen. It is driven by
+`Attestation::requires_watermark()` on the job, never by an operator
+preference.
+
+Do not add a watermark to the Typst templates as well, and do not make the
+video one optional.
+
+## Verifying templates
+
+`typst` is not installed in CI, so `make typecheck-typst` does not run there
+and template errors will not be caught by `make check`. Render by hand before
+committing, and check `make tools-report` to confirm you actually have the
+binary.
+
+
+## Page sizing: pixels, points, and ppi
+
+Typst pages are physical. Rendering happens at `--ppi`, so one output pixel is
+`72/ppi` points. `brand.typ` exposes that as `px()`, and every screen card sets
+its page with it:
 
 ```typst
-#let input(key) = sys.inputs.at(key, default: "")
+#set page(width: px(frame-width()), height: px(frame-height()), ...)
 ```
 
-The Rust side passes `headline`, `subhead` and `watermark`. `--input` values are
-always strings, so `watermark` is `"1"` / `"0"`, not a boolean. Always supply a
-default — a missing input is a hard Typst error, and it surfaces as a failed job
-minutes into a pipeline.
+`frame-width()` and `frame-height()` read the `width` and `height` inputs that
+`tourcast-render` passes from `Aspect::dimensions()`.
 
-## The watermark is a product requirement
+Two traps here, both of which produce a plausible-looking card rather than an
+error:
 
-A publicly viewable Matterport tour is **not** licensed for commercial
-republication. `Attestation::PreviewOnly` — the default — sets
-`requires_watermark()`, which drives `watermark()` in `common.typ`.
+1. **Pass both dimensions.** `endcard.typ` once derived height from width
+   alone. Vertical (1080x1920) and square (1080x1080) share a width, so every
+   vertical card rendered as a square, and ffmpeg scaled it without
+   complaining.
+2. **`px()` and `ppi_for` must agree.** `brand.ppi` and `ppi_for` in
+   `crates/tourcast-render/src/lib.rs` describe the same number from two
+   sides. Change one and cards come out the wrong size with no error anywhere.
 
-Do not make it subtle, small, or easy to disable. Its job is to stop an
-unlicensed cut being mistaken for a publishable one after it leaves the
-pipeline. If you are tempted to tone it down, the change you actually want is a
-proper rights attestation on the job.
+## Density is per card, not per aspect
 
-## Adding a card kind
+`ppi_for` keys off `Card`, not `Aspect`:
 
-1. Add a variant to `CardKind` in `crates/tourcast-core/src/card.rs`.
-2. Map it to a filename in `CardKind::template`.
-3. Create `cards/templates/<name>.typ`, starting with
-   `#import "common.typ": *` and `#show: setup`.
-4. End it with `#watermark()`. The existing test that every kind maps to a
-   `.typ` file will cover the mapping; nothing checks the file exists at compile
-   time, so verify by rendering.
+- `End` and `LowerThird` are screen artifacts sized to video frames — 96 ppi.
+- `Business` is a print artifact, 3.5x2in with bleed — 300 ppi. At 96 ppi it
+  would render at 360x216 px, which is unusable for print.
 
-## Verifying
-
-`typst` is not in CI, so template errors will not be caught by `make check`.
-Render by hand:
-
-```sh
-typst compile --format png --ppi 144 \
-  --input headline="4 bed / 2 bath" \
-  --input subhead="Downtown" \
-  --input watermark=1 \
-  cards/templates/title.typ /tmp/title.png
-```
-
-Check the output is 1080x1920 and has an alpha channel.
+If you add a card, decide which of those it is before choosing a page size.

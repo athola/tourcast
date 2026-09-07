@@ -1,19 +1,12 @@
-//! The tourcast front end.
+//! The ingest interface: paste a Matterport link, get social cuts.
 //!
-//! Every reactive API used here was checked against the versions this
-//! workspace actually resolves to (leptos 0.8.20, leptos_router 0.8.15,
-//! leptos_meta 0.8.6) rather than recalled. The signatures that matter:
-//!
-//! * `signal(value) -> (ReadSignal<T>, WriteSignal<T>)`
-//! * `Resource::new(source, fetcher)` where `source: Fn() -> S` and `S: PartialEq + Clone`
-//! * `<Routes fallback=..>` takes a `FnOnce() -> impl IntoView`
-//! * `<Route path=path!("/") view=..>`
+//! Reactive APIs here were checked against the versions this workspace
+//! resolves to (leptos 0.8.20, leptos_router 0.8.15), not recalled.
 
 use leptos::prelude::*;
-use leptos_meta::{provide_meta_context, MetaTags, Stylesheet, Title};
-use leptos_router::components::{Route, Router, Routes};
-use leptos_router::path;
-use tourcast_core::{JobPhase, JobStatus};
+// Job status types come from `tourcast-core`, not `tourcast-jobs`: the browser
+// renders status, and `tourcast-jobs` is server-only (tokio, filesystem).
+use tourcast_core::{parse_link, Attestation, JobStatus, Phase};
 
 /// The HTML document shell rendered on the server.
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -25,7 +18,8 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
                 <AutoReload options=options.clone() />
                 <HydrationScripts options />
-                <MetaTags />
+                <link rel="stylesheet" href="/pkg/tourcast.css" />
+                <title>"Tourcast"</title>
             </head>
             <body>
                 <App />
@@ -34,38 +28,21 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
     }
 }
 
-/// Root component.
 #[component]
 pub fn App() -> impl IntoView {
-    provide_meta_context();
-
     view! {
-        <Stylesheet id="leptos" href="/pkg/tourcast.css" />
-        <Title text="tourcast" />
-        <Router>
-            <main>
-                <Routes fallback=|| view! { <NotFound /> }>
-                    <Route path=path!("/") view=SubmitPage />
-                </Routes>
-            </main>
-        </Router>
+        <main class="shell">
+            <h1>"Tourcast"</h1>
+            <p class="lede">
+                "Paste a Matterport link. Get a walkthrough cut for landscape, vertical, and square."
+            </p>
+            <Ingest />
+        </main>
     }
 }
 
-/// Shown when no route matches.
 #[component]
-fn NotFound() -> impl IntoView {
-    view! {
-        <section class="panel">
-            <h1>"Not found"</h1>
-            <a href="/">"Back to tourcast"</a>
-        </section>
-    }
-}
-
-/// The submit form and, once a job exists, its live status.
-#[component]
-fn SubmitPage() -> impl IntoView {
+fn Ingest() -> impl IntoView {
     let (link, set_link) = signal(String::new());
     let (basis, set_basis) = signal("preview".to_string());
     let (licensor, set_licensor) = signal(String::new());
@@ -74,12 +51,26 @@ fn SubmitPage() -> impl IntoView {
     let (error, set_error) = signal(Option::<String>::None);
     let (submitting, set_submitting) = signal(false);
 
-    let submit = move |ev: leptos::ev::SubmitEvent| {
-        ev.prevent_default();
+    // Validation runs client-side against the same parser the CLI uses, so
+    // the user finds out a link is wrong before a job is queued.
+    let parsed = Memo::new(move |_| {
+        let raw = link.get();
+        if raw.trim().is_empty() {
+            None
+        } else {
+            Some(
+                parse_link(&raw)
+                    .map(|id| id.to_string())
+                    .map_err(|e| e.to_string()),
+            )
+        }
+    });
+
+    let start = move |_| {
         set_error.set(None);
         set_submitting.set(true);
 
-        let payload = StartJobInput {
+        let input = StartJobInput {
             link: link.get_untracked(),
             basis: basis.get_untracked(),
             licensor: licensor.get_untracked(),
@@ -87,86 +78,90 @@ fn SubmitPage() -> impl IntoView {
         };
 
         leptos::task::spawn_local(async move {
-            match start_job(payload).await {
-                Ok(id) => {
-                    set_job_id.set(Some(id));
-                    set_error.set(None);
-                }
-                // A server error here is a rejected submission, not a crash:
-                // show it next to the field rather than swallowing it.
-                Err(err) => set_error.set(Some(err.to_string())),
+            match start_job(input).await {
+                Ok(id) => set_job_id.set(Some(id)),
+                // A server error here is a rejected submission, not a crash.
+                Err(e) => set_error.set(Some(e.to_string())),
             }
             set_submitting.set(false);
         });
     };
 
     view! {
-        <section class="panel">
-            <h1>"tourcast"</h1>
-            <p class="lede">"Turn a Matterport walkthrough into social-ready video."</p>
+        <div class="ingest">
+            <label for="link">"Matterport link or model id"</label>
+            <input
+                id="link"
+                type="text"
+                placeholder="https://my.matterport.com/show/?m=..."
+                prop:value=move || link.get()
+                on:input:target=move |ev| set_link.set(ev.target().value())
+            />
 
-            <form on:submit=submit>
-                <label for="link">"Matterport link or model ID"</label>
-                <input
-                    id="link"
-                    type="text"
-                    placeholder="https://my.matterport.com/show/?m=..."
-                    prop:value=move || link.get()
-                    on:input=move |ev| set_link.set(event_target_value(&ev))
-                />
+            {move || match parsed.get() {
+                None => ().into_any(),
+                Some(Ok(id)) => {
+                    view! { <p class="ok">"Model " <code>{id}</code> " looks valid."</p> }
+                        .into_any()
+                }
+                Some(Err(msg)) => view! { <p class="err">{msg}</p> }.into_any(),
+            }}
 
-                <fieldset class="rights">
-                    <legend>"Republication rights"</legend>
-                    <p class="note">
-                        "A publicly viewable tour is not licensed for commercial republication.
-                         Preview renders are watermarked and must not be published."
-                    </p>
-                    <select
-                        prop:value=move || basis.get()
-                        on:change=move |ev| set_basis.set(event_target_value(&ev))
-                    >
-                        <option value="preview">"Preview only (watermarked)"</option>
-                        <option value="owner">"I own this space"</option>
-                        <option value="licensed">"I have written permission"</option>
-                    </select>
+            <fieldset class="rights">
+                <legend>"Republication rights"</legend>
+                <p class="note">
+                    "A publicly viewable tour is not licensed for commercial republication.
+                     Preview cuts are watermarked and must not be published."
+                </p>
+                <select
+                    prop:value=move || basis.get()
+                    on:change:target=move |ev| set_basis.set(ev.target().value())
+                >
+                    <option value="preview">"Preview only (watermarked)"</option>
+                    <option value="owner">"I own this space"</option>
+                    <option value="licensed">"I have written permission"</option>
+                </select>
 
-                    <Show when=move || basis.get() == "licensed">
-                        <input
-                            type="text"
-                            placeholder="Licensor"
-                            prop:value=move || licensor.get()
-                            on:input=move |ev| set_licensor.set(event_target_value(&ev))
-                        />
-                        <input
-                            type="text"
-                            placeholder="Agreement reference"
-                            prop:value=move || reference.get()
-                            on:input=move |ev| set_reference.set(event_target_value(&ev))
-                        />
-                    </Show>
-                </fieldset>
+                <Show when=move || basis.get() == "licensed">
+                    <input
+                        type="text"
+                        placeholder="Licensor"
+                        prop:value=move || licensor.get()
+                        on:input:target=move |ev| set_licensor.set(ev.target().value())
+                    />
+                    <input
+                        type="text"
+                        placeholder="Agreement reference"
+                        prop:value=move || reference.get()
+                        on:input:target=move |ev| set_reference.set(ev.target().value())
+                    />
+                </Show>
+            </fieldset>
 
-                <button type="submit" disabled=move || submitting.get()>
-                    {move || if submitting.get() { "Submitting..." } else { "Start capture" }}
-                </button>
-            </form>
+            <button
+                disabled=move || !matches!(parsed.get(), Some(Ok(_))) || submitting.get()
+                on:click=start
+            >
+                {move || if submitting.get() { "Queueing..." } else { "Build cuts" }}
+            </button>
 
             <Show when=move || error.get().is_some()>
-                <p class="error" role="alert">{move || error.get().unwrap_or_default()}</p>
+                <p class="err" role="alert">
+                    {move || error.get().unwrap_or_default()}
+                </p>
             </Show>
 
             <Show when=move || job_id.get().is_some()>
                 <JobProgress job_id=Signal::derive(move || job_id.get().unwrap_or_default()) />
             </Show>
-        </section>
+        </div>
     }
 }
 
-/// Polls a job's status until it reaches a terminal phase.
+/// Polls a job until it reaches a terminal phase.
 ///
-/// Polling rather than streaming because a capture runs for minutes and may
-/// outlive the tab: the status lives on the server, and reconnecting is just
-/// another poll.
+/// Polling rather than streaming: a capture runs for minutes and may outlive
+/// the tab. Status lives on the server, so reconnecting is just another poll.
 #[component]
 fn JobProgress(job_id: Signal<String>) -> impl IntoView {
     let (tick, set_tick) = signal(0_u32);
@@ -189,14 +184,16 @@ fn JobProgress(job_id: Signal<String>) -> impl IntoView {
 
     let status = Resource::new(
         move || (job_id.get(), tick.get()),
-        |(id, _)| async move { fetch_job_status(id).await },
+        |(id, _)| async move { job_progress(id).await },
     );
 
     view! {
         <section class="progress" aria-live="polite">
-            <h2>"Capture status"</h2>
+            <h2>"Job status"</h2>
             <p class="job-id">"Job " <code>{move || job_id.get()}</code></p>
-            <Suspense fallback=move || view! { <p>"Checking..."</p> }>
+            <Suspense fallback=move || {
+                view! { <p>"Checking..."</p> }
+            }>
                 {move || {
                     status
                         .get()
@@ -207,9 +204,7 @@ fn JobProgress(job_id: Signal<String>) -> impl IntoView {
                                 }
                                 view! { <StatusView status=status /> }.into_any()
                             }
-                            Err(err) => {
-                                view! { <p class="error">{err.to_string()}</p> }.into_any()
-                            }
+                            Err(e) => view! { <p class="err">{e.to_string()}</p> }.into_any(),
                         })
                 }}
             </Suspense>
@@ -221,30 +216,27 @@ fn JobProgress(job_id: Signal<String>) -> impl IntoView {
 #[component]
 fn StatusView(status: JobStatus) -> impl IntoView {
     let percent = (status.phase.progress() * 100.0).round() as i32;
-    let phase_class = match status.phase {
-        JobPhase::Failed => "phase failed",
-        JobPhase::Complete => "phase complete",
+    let class = match status.phase {
+        Phase::Failed => "phase failed",
+        Phase::Complete => "phase complete",
         _ => "phase running",
     };
 
     view! {
-        <div class=phase_class>
+        <div class=class>
             <p class="phase-label">{status.phase.label()}</p>
             <progress max="100" value=percent.to_string()></progress>
             <p class="detail">{status.detail.clone()}</p>
             {status
                 .output
                 .clone()
-                .map(|output| view! { <p class="output">"Output: " <code>{output}</code></p> })}
-            {status
-                .error
-                .clone()
-                .map(|error| view! { <p class="error">{error}</p> })}
+                .map(|out| view! { <p class="ok">"Output: " <code>{out.to_string()}</code></p> })}
+            {status.error.clone().map(|err| view! { <p class="err">{err}</p> })}
         </div>
     }
 }
 
-/// Everything the submit form sends to the server.
+/// Everything the ingest form sends to the server.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct StartJobInput {
     /// Raw text from the link field.
@@ -257,15 +249,15 @@ pub struct StartJobInput {
     pub reference: String,
 }
 
-/// Accept a capture job and return its ID.
+/// Kicks off a capture-render-assemble job.
 ///
-/// This returns as soon as the job is persisted and queued. It does **not**
-/// wait for the capture, which takes minutes -- far past any request timeout.
-/// The client polls [`fetch_job_status`].
-#[server]
+/// Returns a job id immediately rather than blocking: a capture involves a
+/// real browser loading real geometry and takes minutes, which is far past
+/// any sensible request timeout. Poll [`job_progress`].
+#[server(StartJob)]
 pub async fn start_job(input: StartJobInput) -> Result<String, ServerFnError> {
     use crate::server::AppState;
-    use tourcast_core::{Attestation, CameraPath};
+    use tourcast_core::Aspect;
 
     let state = use_context::<AppState>()
         .ok_or_else(|| ServerFnError::new("job queue is not configured"))?;
@@ -285,34 +277,32 @@ pub async fn start_job(input: StartJobInput) -> Result<String, ServerFnError> {
                 reference: input.reference.trim().to_owned(),
             }
         }
-        // Anything unrecognised falls back to the restrictive basis rather
-        // than the permissive one.
+        // Anything unrecognised falls back to the restrictive basis, never
+        // the permissive one.
         _ => Attestation::PreviewOnly,
     };
 
+    // No listing facts are collected by this form yet, so the job produces
+    // footage without an end card. See `Job::listing`.
     let id = state
         .queue
-        .submit(
-            &input.link,
-            CameraPath::unverified_default(),
-            Vec::new(),
-            rights,
-        )
+        .submit(&input.link, Aspect::Vertical, None, rights)
         .await
-        .map_err(|err| ServerFnError::new(err.to_string()))?;
+        .map_err(|e| ServerFnError::new(e.to_string()))?;
 
+    tracing::info!(job = %id, "job queued");
     Ok(id.to_string())
 }
 
 /// Current status of a job.
 ///
-/// Named `fetch_job_status` rather than `job_status` because `#[server]`
-/// generates a struct from the function name, and `JobStatus` would collide
-/// with the domain type imported above.
-#[server]
-pub async fn fetch_job_status(id: String) -> Result<JobStatus, ServerFnError> {
+/// Named `job_progress` rather than `job_status` because `#[server]` generates
+/// a struct from the function name, and `JobStatus` would collide with the
+/// status type imported above.
+#[server(JobProgressQuery)]
+pub async fn job_progress(id: String) -> Result<JobStatus, ServerFnError> {
     use crate::server::AppState;
-    use tourcast_core::JobId;
+    use tourcast_jobs::JobId;
 
     let state = use_context::<AppState>()
         .ok_or_else(|| ServerFnError::new("job queue is not configured"))?;
@@ -321,5 +311,5 @@ pub async fn fetch_job_status(id: String) -> Result<JobStatus, ServerFnError> {
         .queue
         .status(&JobId::new(id))
         .await
-        .map_err(|err| ServerFnError::new(err.to_string()))
+        .map_err(|e| ServerFnError::new(e.to_string()))
 }

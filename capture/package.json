@@ -3,15 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Headed Playwright sidecar that walks a Matterport space and records it.",
-  "engines": {
-    "node": ">=20"
-  },
   "scripts": {
-    "capture": "node src/capture.mjs",
-    "check": "node --check src/capture.mjs"
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint \"src/**/*.ts\"",
+    "format": "prettier --write \"src/**/*.ts\""
   },
   "dependencies": {
-    "playwright": "^1.56.0"
+    "playwright": "^1.49.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0",
+    "eslint": "^9.0.0",
+    "typescript-eslint": "^8.0.0",
+    "prettier": "^3.4.0"
   }
 }

@@ -1,11 +1,11 @@
-//! tourcast server.
+//! Tourcast server.
 
 #[cfg(feature = "ssr")]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use camino::Utf8PathBuf;
     use leptos::logging::log;
     use leptos::prelude::get_configuration;
-    use std::path::PathBuf;
 
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -18,17 +18,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = configuration.leptos_options.site_addr;
     let leptos_options = configuration.leptos_options;
 
-    // Resolved from the environment so the binary works from anywhere, not
-    // just from the workspace root.
-    let workspace_root = std::env::var("TOURCAST_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."));
-    let data_dir = std::env::var("TOURCAST_DATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| workspace_root.join("data"));
+    // Job records and capture working directories. Kept out of `out/` so
+    // `make clean` does not delete job history.
+    let data_dir: Utf8PathBuf = std::env::var("TOURCAST_DATA")
+        .unwrap_or_else(|_| "data".to_owned())
+        .into();
 
-    let router =
-        tourcast_web::server::build_router(leptos_options, workspace_root, data_dir).await?;
+    let router = tourcast_web::server::build_router(leptos_options, data_dir).await?;
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     log!("tourcast listening on http://{addr}");
@@ -37,7 +33,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Building the binary without the `ssr` feature is a mistake, not a no-op.
+/// Building the binary without `ssr` is a mistake, not a no-op.
 #[cfg(not(feature = "ssr"))]
 fn main() {
     eprintln!("tourcast-web must be built with --features ssr to run as a server");

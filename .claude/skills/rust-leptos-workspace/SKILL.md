@@ -1,120 +1,102 @@
 ---
 name: rust-leptos-workspace
-description: Working on the Rust workspace — dependency versions, Leptos 0.8 signal/view APIs, wasm compatibility of tourcast-core, the double typecheck, server functions, or make check failures. Use before editing Cargo.toml files or crates/tourcast-web.
+description: Use when adding a crate, changing features, or touching the Leptos web client. Covers the ssr/hydrate feature split, why checks run twice against two targets, and where shared code is allowed to live.
 ---
 
-# Rust / Leptos workspace
+# Rust and Leptos workspace
 
-## Dependency versions are resolved, not recalled
+## Crate layout
 
-Every version in the workspace `Cargo.toml` came from `cargo add --dry-run`
-against crates.io. `Cargo.lock` is committed and `make check` uses `--locked`.
+- `tourcast-core` — domain types, link parsing, and job status types. **No
+  I/O, no tokio, no clock, no `uuid`.** It compiles to wasm32, which is what
+  lets the browser validate links with the same parser the CLI uses *and*
+  render job status without pulling in the server stack. Adding a
+  native-only dependency here breaks the web client.
+- `tourcast-jobs` — the async job queue. Server-only: tokio, filesystem,
+  and id generation (`JobIdExt::generate`) live here, on the far side of the
+  wasm boundary from the types they operate on.
+- `tourcast-capture` — spawns the Playwright sidecar.
+- `tourcast-render` — spawns the Typst CLI.
+- `tourcast-video` — spawns ffmpeg.
+- `tourcast-cli` — the `tourcast` binary.
+- `tourcast-web` — Leptos client and Axum server.
 
-When you need a version, ask the registry:
+The three spawning crates and `tourcast-jobs` are server-only. They appear in
+`tourcast-web` under the `ssr` feature and must never leak into `hydrate`.
 
-```sh
-cargo add <crate> --dry-run    # prints "Adding <crate> vX.Y.Z"
-```
+### Why job types live in core and not in jobs
 
-### The leptos family must share a minor version
+The browser renders job status, so the *types* must cross the wasm boundary;
+the *queue* must not. So `JobId`, `Phase`, `JobStatus` and `Job` are in
+`tourcast-core` as plain serde data, while `tourcast-jobs` owns everything
+native: reading the clock (`now_millis`) and minting ids. `JobId`
+deliberately has no `generate()` in core — v4 UUIDs need a getrandom backend
+that does not exist on wasm32-unknown-unknown.
 
-```toml
-leptos = "=0.8.20"
-leptos_axum = "=0.8.10"
-leptos_router = "=0.8.15"
-leptos_meta = "=0.8.6"
-```
+## The feature split
 
-Their patch numbers diverge because they release independently, but the minor
-must match. Exact pins are not paranoia: when the minors drift you do not get a
-version error, you get trait-resolution failures from inside the `view!` macro
-mentioning `IntoView`, `Render` or `AddAnyAttr` bounds, with no hint that
-versioning is involved. Upgrade all four together, then run both typechecks.
+`tourcast-web` builds twice from one source tree:
 
-## Check the API against the source, not memory
+- `hydrate` → wasm32-unknown-unknown, runs in the browser.
+- `ssr` → native, runs in Axum.
 
-The 0.7 → 0.8 transition moved a lot. Before using a Leptos API, read the actual
-signature:
+Anything inside `#[server]` compiles server-side only; its body is replaced
+by a network call in the wasm build. This is why `start_job` can call
+tokio-dependent crates while the same file compiles to wasm.
 
-```sh
-grep -rn "pub fn signal" ~/.cargo/registry/src/*/reactive_graph-*/src/signal.rs
-```
+Guard server-only imports with `#[cfg(feature = "ssr")]`. A bare `use
+tokio::...` at module top level will break the wasm build even if the
+function using it is inside `#[server]`.
 
-What this workspace actually uses, verified:
+## Why typecheck runs twice
 
-- `signal(value) -> (ReadSignal<T>, WriteSignal<T>)` — free function
-- `RwSignal::new(value)`
-- `Resource::new(source, fetcher)` where `source: Fn() -> S`, `S: PartialEq + Clone + Send + Sync`
-- `<Routes fallback=..>` takes `FnOnce() -> impl IntoView`
-- `<Route path=path!("/") view=Component />`
-- `leptos::mount::hydrate_body(App)` in the wasm entry point
-- `leptos::task::spawn_local` for client-side futures
+`make typecheck-rust` checks native targets. `make typecheck-wasm` checks
+`tourcast-web` against wasm32 with `--features hydrate`. A change can pass
+one and fail the other — usually by pulling a native-only crate into shared
+code. Run both before pushing; CI does.
 
-## Server function gotcha
+## Version pinning
 
-`#[server]` generates a struct named after the function in PascalCase. A server
-fn named `job_status` generates a struct `JobStatus`, which collides with the
-domain type of the same name and produces a confusing pile of E0255 / E0117 /
-E0560 errors pointing at the `#[server]` attribute.
+Leptos, `leptos_axum`, and `leptos_router` must be the same minor version.
+Mismatches produce trait errors that read as unrelated. `cargo-leptos` also
+tracks the Leptos version fairly closely.
 
-This is why the status endpoint is `fetch_job_status`. Name server functions so
-their PascalCase form does not collide with any imported type.
+The versions in the workspace `Cargo.toml` were written without a resolver
+available and have not been verified against a real build. Resolve and pin
+them before treating this workspace as buildable.
 
-## tourcast-core must compile to wasm
 
-The browser uses core's parser. Forbidden **in core only**:
+## Dependency versions
 
-- `tokio` or any async runtime
-- `std::fs`, `std::process`, `std::net`
-- clock reads — use the `UnixMillis` alias and take the time as a parameter
-- `uuid` v4 — needs a getrandom backend on wasm
+Pinned, with `Cargo.lock` committed; `make check` passes `--locked`. Resolve
+with `cargo add <crate> --dry-run`, which prints the version without editing
+anything.
 
-Job IDs are minted in `tourcast-jobs` (`now_millis`, `Uuid::new_v4`) and passed
-into core as plain values. Keep it that way.
+`leptos`, `leptos_axum` and `leptos_router` are pinned exactly (`=0.8.x`) and
+must stay on the same minor. They release independently so their patch
+numbers diverge legitimately, but a minor mismatch does not produce a version
+error — it produces trait-resolution failures from inside the `view!` macro,
+naming `IntoView` or `Render` bounds, with no hint that versioning is
+involved. Move all three together.
 
-## Typecheck twice — this catches real bugs
+## The toolchain is `stable`, deliberately
 
-```sh
-make typecheck-rust
-make typecheck-wasm
-```
+It was pinned to `1.82`. That cannot build the current dependency graph:
+cargo 1.82 rejects any transitive crate published with edition 2024, and the
+first one it hits is `idna_adapter` via `url`. The error names that crate, so
+it reads as a broken dependency rather than a stale pin. If you re-pin a
+version, verify a clean `cargo check` from an empty target dir first.
 
-They disagree precisely when a native-only crate leaks into shared code, and the
-native build will not warn you. Worked example: adding
-`uuid = { workspace = true, features = ["v4"] }` to core passes
-`typecheck-rust` and fails `typecheck-wasm` with
+## `#[server]` name collisions
 
-```
-error: to use `uuid` on `wasm32-unknown-unknown`, specify a source of randomness
-```
+`#[server]` generates a struct from the function name in PascalCase. A server
+fn named `job_status` generates `JobStatus`, which collides with the domain
+type and produces a pile of E0255/E0117/E0560 errors all pointing at the
+attribute rather than at the name. The status endpoint is therefore
+`job_progress`, with an explicit `#[server(JobProgressQuery)]`.
 
-If you add a dependency to core, run both before committing.
+## Never use `--all-features` on `tourcast-web`
 
-## Feature layout for tourcast-web
-
-- `ssr` — server: axum, leptos_axum, tokio, tourcast-jobs
-- `hydrate` — browser: wasm-bindgen, console_error_panic_hook
-
-Both are `--no-default-features`. Default features build neither, which is
-intentional: a bare `cargo build -p tourcast-web` should not silently pick a
-side. `main.rs` exits with a message when built without `ssr`.
-
-## Jobs are async because captures are slow
-
-A capture takes minutes, past any request timeout. `JobQueue::submit` validates,
-persists a `Queued` record, spawns the work and returns an ID. Clients poll
-`fetch_job_status`. Status is written to disk on every transition, and jobs that
-were mid-flight at shutdown reload as `Failed` — their browser is gone, so
-resuming them is not possible and leaving them `Capturing` forever is worse.
-
-If you add a pipeline stage, add a `JobPhase`, update `progress()` and
-`label()`, and report it through `ProgressHandle::advance` so the UI moves.
-
-## Before committing
-
-```sh
-make check
-```
-
-That is fmt, both typechecks, clippy with `-D warnings`, and the tests. It does
-not touch capture, typst or ffmpeg — none of those exist in CI.
+It enables `ssr` and `hydrate` simultaneously, which is the classic Leptos
+misconfiguration. `make check` excludes the web crate from the workspace-wide
+commands and checks it under each feature separately. Keep it that way.

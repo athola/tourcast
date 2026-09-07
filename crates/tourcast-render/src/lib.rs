@@ -1,245 +1,157 @@
-//! Assembles walkthrough footage and card overlays into a finished video.
+//! Renders cards and overlays by shelling out to the Typst CLI.
+//!
+//! Typst is also available as a library crate, but its embedding API churns
+//! between releases and pulling it in drags the whole compiler into our
+//! build. The CLI is a stable contract and one process spawn per card is
+//! not a bottleneck.
 
-#![forbid(unsafe_code)]
-
-use std::path::{Path, PathBuf};
-
-use thiserror::Error;
+use camino::{Utf8Path, Utf8PathBuf};
 use tokio::process::Command;
-use tourcast_core::CardSpec;
+use tourcast_core::{Aspect, Listing};
 
-/// One card overlay, already rendered to a PNG.
-#[derive(Debug, Clone)]
-pub struct Overlay {
-    /// The rendered PNG.
-    pub image: PathBuf,
-    /// When it appears, in milliseconds.
-    pub at_ms: u64,
-    /// When it disappears, in milliseconds.
-    pub until_ms: u64,
-}
-
-impl Overlay {
-    /// Pair a rendered image with the timing from its spec.
-    pub fn from_spec(spec: &CardSpec, image: PathBuf) -> Self {
-        Self {
-            image,
-            at_ms: spec.at_ms,
-            until_ms: spec.end_ms(),
-        }
-    }
-}
-
-/// Why assembly failed.
-#[derive(Debug, Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum RenderError {
-    /// The captured footage is missing.
-    #[error("captured footage not found at `{0}`")]
-    FootageMissing(PathBuf),
-
-    /// ffmpeg is not installed or not on PATH.
-    #[error("could not run ffmpeg (`{binary}`): {source}")]
-    FfmpegUnavailable {
-        /// The binary we tried to run.
-        binary: String,
-        /// Underlying spawn error.
-        #[source]
-        source: std::io::Error,
-    },
-
-    /// ffmpeg ran and failed.
-    #[error("ffmpeg exited with status {status}: {stderr}")]
-    FfmpegFailed {
-        /// Exit status.
-        status: String,
-        /// ffmpeg's diagnostics, tail only.
-        stderr: String,
-    },
-
-    /// Creating the output directory failed.
-    #[error("i/o error assembling video: {0}")]
+    /// The output path was absolute.
+    #[error(
+        "output path `{0}` is absolute; typst resolves the listing JSON against `--root`, \
+         so render targets must be relative to the workspace root"
+    )]
+    AbsoluteOutput(Utf8PathBuf),
+    #[error("typst exited {code}: {stderr}")]
+    Typst { code: i32, stderr: String },
+    #[error("typst not found on PATH -- run `make tools`")]
+    NotInstalled,
+    #[error(transparent)]
     Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
 }
 
-/// Assembles the final video.
-#[derive(Debug, Clone)]
-pub struct Assembler {
-    ffmpeg_bin: PathBuf,
+#[derive(Debug, Clone, Copy)]
+pub enum Card {
+    /// Full-frame end card with QR to the tour.
+    End,
+    /// Print business card, 3.5x2in with bleed.
+    Business,
+    /// Lower third for the opening seconds of the video.
+    LowerThird,
 }
 
-impl Default for Assembler {
-    fn default() -> Self {
-        Self {
-            ffmpeg_bin: PathBuf::from("ffmpeg"),
+impl Card {
+    fn entrypoint(self) -> &'static str {
+        match self {
+            Self::End => "typst/endcard.typ",
+            Self::Business => "typst/business-card.typ",
+            Self::LowerThird => "typst/lower-third.typ",
         }
     }
 }
 
-impl Assembler {
-    /// Use a specific ffmpeg binary.
-    pub fn with_binary(ffmpeg_bin: impl Into<PathBuf>) -> Self {
-        Self {
-            ffmpeg_bin: ffmpeg_bin.into(),
-        }
+/// Renders to PNG at the given aspect. Typst reads the listing from a JSON
+/// file rather than from `--input`, because `--input` values are strings and
+/// we would rather not hand-parse numbers inside Typst.
+pub async fn render(
+    card: Card,
+    listing: &Listing,
+    aspect: Aspect,
+    out: &Utf8Path,
+) -> Result<Utf8PathBuf, RenderError> {
+    // The listing JSON is written next to the output and handed to typst as a
+    // root-relative path, so an absolute target would resolve to
+    // `<root>/<abs path>` and fail inside the template rather than here.
+    if out.is_absolute() {
+        return Err(RenderError::AbsoluteOutput(out.to_owned()));
     }
 
-    /// Overlay `cards` onto `footage` and write the result to `output`.
-    pub async fn assemble(
-        &self,
-        footage: &Path,
-        overlays: &[Overlay],
-        output: &Path,
-    ) -> Result<PathBuf, RenderError> {
-        if !footage.exists() {
-            return Err(RenderError::FootageMissing(footage.to_path_buf()));
-        }
-        if let Some(parent) = output.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
+    let (width, height) = aspect.dimensions();
 
-        let mut command = Command::new(&self.ffmpeg_bin);
-        command.arg("-y").arg("-i").arg(footage);
-        for overlay in overlays {
-            command.arg("-i").arg(&overlay.image);
-        }
+    let data_path = out.with_extension("json");
+    tokio::fs::write(&data_path, serde_json::to_vec_pretty(listing)?).await?;
 
-        let filter = build_filter_graph(overlays);
-        if !filter.is_empty() {
-            command.arg("-filter_complex").arg(&filter);
-            command.arg("-map").arg(format!("[v{}]", overlays.len()));
-        }
+    let status = Command::new("typst")
+        .arg("compile")
+        .arg("--root")
+        .arg(".")
+        .arg("--format")
+        .arg("png")
+        .arg("--ppi")
+        .arg(ppi_for(card).to_string())
+        .arg("--input")
+        .arg(format!("data={data_path}"))
+        .arg("--input")
+        .arg(format!("width={width}"))
+        .arg("--input")
+        .arg(format!("height={height}"))
+        .arg(card.entrypoint())
+        .arg(out.as_str())
+        .output()
+        .await
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                RenderError::NotInstalled
+            } else {
+                RenderError::Io(e)
+            }
+        })?;
 
-        command
-            .arg("-c:v")
-            .arg("libx264")
-            .arg("-pix_fmt")
-            .arg("yuv420p")
-            .arg("-movflags")
-            .arg("+faststart")
-            .arg(output);
-
-        let result = command
-            .output()
-            .await
-            .map_err(|source| RenderError::FfmpegUnavailable {
-                binary: self.ffmpeg_bin.display().to_string(),
-                source,
-            })?;
-
-        if !result.status.success() {
-            let stderr = String::from_utf8_lossy(&result.stderr);
-            return Err(RenderError::FfmpegFailed {
-                status: result.status.to_string(),
-                // ffmpeg is extremely chatty; the tail carries the actual error.
-                stderr: tail(&stderr, 40),
-            });
-        }
-
-        Ok(output.to_path_buf())
+    if !status.status.success() {
+        return Err(RenderError::Typst {
+            code: status.status.code().unwrap_or(-1),
+            stderr: String::from_utf8_lossy(&status.stderr).into_owned(),
+        });
     }
+
+    Ok(out.to_owned())
 }
 
-/// Build the `-filter_complex` chain that layers each card over the footage.
+/// Typst pages are defined in physical units, so PPI is what actually controls
+/// output pixel dimensions. The `.typ` files assume these values via
+/// `brand.px()`.
 ///
-/// Each overlay is enabled only between its start and end time, so the cards
-/// appear and disappear on the schedule the [`CardSpec`] describes.
-fn build_filter_graph(overlays: &[Overlay]) -> String {
-    if overlays.is_empty() {
-        return String::new();
+/// Density is a property of the card, not the aspect: screen cards are sized to
+/// match video frames, while the business card is a print artifact and 96 ppi
+/// would render it at 360x216 px.
+fn ppi_for(card: Card) -> u32 {
+    match card {
+        Card::End | Card::LowerThird => 96,
+        Card::Business => 300,
     }
-
-    let mut steps = Vec::with_capacity(overlays.len());
-    for (index, overlay) in overlays.iter().enumerate() {
-        let previous = if index == 0 {
-            "[0:v]".to_owned()
-        } else {
-            format!("[v{index}]")
-        };
-        let start = overlay.at_ms as f64 / 1000.0;
-        let end = overlay.until_ms as f64 / 1000.0;
-        steps.push(format!(
-            "{previous}[{input}:v]overlay=0:0:enable='between(t,{start:.3},{end:.3})'[v{next}]",
-            input = index + 1,
-            next = index + 1,
-        ));
-    }
-    steps.join(";")
-}
-
-fn tail(text: &str, lines: usize) -> String {
-    let collected: Vec<&str> = text.lines().collect();
-    let start = collected.len().saturating_sub(lines);
-    collected[start..].join("\n")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tourcast_core::CardKind;
 
-    fn overlay(at_ms: u64, until_ms: u64) -> Overlay {
-        Overlay {
-            image: PathBuf::from("card.png"),
-            at_ms,
-            until_ms,
-        }
+    #[test]
+    fn print_cards_render_at_print_density() {
+        assert_eq!(ppi_for(Card::Business), 300);
     }
 
     #[test]
-    fn empty_overlays_produce_no_filter() {
-        assert!(build_filter_graph(&[]).is_empty());
-    }
-
-    #[test]
-    fn first_overlay_reads_from_the_footage_stream() {
-        let filter = build_filter_graph(&[overlay(0, 3_000)]);
-        assert!(filter.starts_with("[0:v][1:v]overlay"), "got {filter}");
-    }
-
-    #[test]
-    fn overlays_chain_through_intermediate_labels() {
-        let filter = build_filter_graph(&[overlay(0, 3_000), overlay(4_000, 7_000)]);
-        assert!(filter.contains("[v1]"), "second step consumes the first");
-        assert!(filter.ends_with("[v2]"), "got {filter}");
-    }
-
-    #[test]
-    fn timings_are_converted_to_seconds() {
-        let filter = build_filter_graph(&[overlay(1_500, 4_250)]);
-        assert!(filter.contains("between(t,1.500,4.250)"), "got {filter}");
-    }
-
-    #[test]
-    fn overlay_timing_comes_from_the_card_spec() {
-        let spec = CardSpec {
-            kind: CardKind::Stat,
-            headline: "h".to_owned(),
-            subhead: None,
-            at_ms: 2_000,
-            duration_ms: 1_500,
-        };
-        let overlay = Overlay::from_spec(&spec, PathBuf::from("c.png"));
-        assert_eq!(overlay.at_ms, 2_000);
-        assert_eq!(overlay.until_ms, 3_500);
+    fn screen_cards_match_the_video_density() {
+        assert_eq!(ppi_for(Card::End), 96);
+        assert_eq!(ppi_for(Card::LowerThird), 96);
     }
 
     #[tokio::test]
-    async fn missing_footage_is_reported_before_ffmpeg_runs() {
-        let assembler = Assembler::with_binary("definitely-not-ffmpeg");
-        let err = assembler
-            .assemble(
-                Path::new("no/such/footage.mp4"),
-                &[],
-                Path::new("/tmp/o.mp4"),
-            )
-            .await
-            .unwrap_err();
-        assert!(matches!(err, RenderError::FootageMissing(_)));
+    async fn an_absolute_output_path_is_rejected_with_the_reason() {
+        let listing: Listing =
+            serde_json::from_str(include_str!("../../../assets/listing.example.json")).unwrap();
+        let err = render(
+            Card::End,
+            &listing,
+            Aspect::Vertical,
+            "/tmp/card.png".into(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, RenderError::AbsoluteOutput(_)));
     }
 
     #[test]
-    fn tail_keeps_the_last_lines() {
-        assert_eq!(tail("a\nb\nc\nd", 2), "c\nd");
-        assert_eq!(tail("a", 5), "a");
+    fn every_card_maps_to_a_typst_entrypoint() {
+        for card in [Card::End, Card::Business, Card::LowerThird] {
+            assert!(card.entrypoint().ends_with(".typ"));
+        }
     }
 }

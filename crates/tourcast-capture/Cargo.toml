@@ -1,19 +1,15 @@
 [package]
 name = "tourcast-capture"
-description = "Drives the headed Playwright sidecar that walks a Matterport space."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
-repository.workspace = true
 
 [dependencies]
-tourcast-core = { workspace = true }
-tokio = { workspace = true, features = ["process", "io-util", "macros", "rt", "sync", "time"] }
-serde = { workspace = true }
-serde_json = { workspace = true }
-thiserror = { workspace = true }
-tracing = { workspace = true }
-
-[dev-dependencies]
-tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+tourcast-core = { path = "../tourcast-core" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+camino.workspace = true

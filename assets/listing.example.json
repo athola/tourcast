@@ -1,0 +1,18 @@
+{
+  "model_name": "KB-3251 Odessa",
+  "builder": "Kabco Builders",
+  "beds": 4,
+  "baths": 3.0,
+  "square_feet": 2340,
+  "dimensions": "32x82",
+  "agent": {
+    "name": "Jareth Guerra",
+    "title": "General manager",
+    "company": "Longview Home Center",
+    "phone": "(903) 212-1440",
+    "email": "Jareth.guerra@longviewhomecenter.com",
+    "address": "2403 S Eastman Rd, Longview, TX",
+    "website": "longviewhomecenter.com"
+  },
+  "tour_url": "https://my.matterport.com/show/?m=TpHDzFKGCGi"
+}

@@ -1,4 +1,8 @@
+# Was pinned to 1.82, which cannot build the current dependency graph: cargo
+# 1.82 rejects any transitive crate published with edition 2024 (idna_adapter,
+# reached via url) and the error names that crate rather than this pin, so it
+# reads as a broken dependency rather than a stale toolchain.
 [toolchain]
 channel = "stable"
-components = ["clippy", "rustfmt"]
+components = ["rustfmt", "clippy", "rust-src"]
 targets = ["wasm32-unknown-unknown"]

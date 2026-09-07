@@ -1,250 +1,216 @@
-//! Drives the Node/Playwright sidecar in `capture/`.
+//! Drives the Playwright sidecar in `capture/` and returns the raw footage.
 //!
-//! # Why this crate shells out instead of driving a browser directly
-//!
-//! Matterport renders through WebGL. Headless Chromium has no GPU, so it falls
-//! back to SwiftShader software rasterisation: the tour either fails to load or
-//! renders at a few frames per second with visible tearing, and the footage is
-//! unusable. The sidecar therefore runs **headed**, against a real display.
-//!
-//! Two consequences follow, and both are load-bearing:
-//!
-//! * Capture cannot run in CI. There is no display there. Anything in this
-//!   crate that would spawn a browser is behind an integration test that is
-//!   ignored by default.
-//! * [`SidecarConfig`] has no "headless" switch. It is not configurable
-//!   because there is no correct value other than headed, and a toggle would
-//!   eventually get flipped by someone trying to make CI green.
+//! Why a Node sidecar instead of driving Chrome from Rust: Matterport is a
+//! heavy WebGL app, and the mature CDP story for this is Playwright. The
+//! Rust options (chromiumoxide, thirtyfour) work, but none of them give you
+//! Playwright's video recording or its handling of GPU-backed pages without
+//! meaningful extra work. The sidecar is ~100 lines of TypeScript and is
+//! typechecked in CI, so the seam is cheap.
 
-#![forbid(unsafe_code)]
-
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
-
+use camino::{Utf8Path, Utf8PathBuf};
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
-use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
-use tokio::sync::mpsc;
-use tourcast_core::{CameraPath, TourRef};
+use tourcast_core::{Aspect, ModelId, ShowcaseOptions};
 
-/// Where the sidecar lives and how to run it.
-#[derive(Debug, Clone)]
-pub struct SidecarConfig {
-    /// Path to the `node` binary.
-    pub node_bin: PathBuf,
-    /// Path to `capture/src/capture.mjs`.
-    pub script: PathBuf,
-    /// X display to render on.
-    ///
-    /// The sidecar needs a real display server. On a headless host this can be
-    /// an Xvfb display, but note that Xvfb alone still has no GPU: pair it with
-    /// a host that exposes one, or accept degraded footage.
-    pub display: Option<String>,
-}
+/// Compiled sidecar entry point, relative to the workspace root.
+const SIDECAR: &str = "capture/dist/record.js";
 
-impl SidecarConfig {
-    /// Default layout, relative to the workspace root.
-    pub fn from_workspace_root(root: &Path) -> Self {
-        Self {
-            node_bin: PathBuf::from("node"),
-            script: root.join("capture/src/capture.mjs"),
-            display: std::env::var("DISPLAY").ok(),
-        }
-    }
-}
-
-/// What to capture.
-#[derive(Debug, Clone, Serialize)]
-pub struct CaptureRequest {
-    /// Showcase URL with capture parameters applied.
-    pub url: String,
-    /// Route through the space.
-    pub path: CameraPath,
-    /// Where the sidecar should write the video.
-    pub output: PathBuf,
-    /// Capture width in pixels.
-    pub width: u32,
-    /// Capture height in pixels.
-    pub height: u32,
-    /// Frames per second.
-    pub fps: u32,
-}
-
-impl CaptureRequest {
-    /// A vertical, social-ready capture of the given tour.
-    pub fn social(tour: &TourRef, path: CameraPath, output: PathBuf) -> Self {
-        Self {
-            url: tour.capture_url(),
-            path,
-            output,
-            width: 1080,
-            height: 1920,
-            fps: 30,
-        }
-    }
-}
-
-/// A progress line emitted by the sidecar.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", tag = "event")]
-pub enum CaptureProgress {
-    /// The browser is up and the tour is loading.
-    Loading,
-    /// The tour finished loading and the first frame is renderable.
-    Ready,
-    /// Moving to a waypoint.
-    Waypoint {
-        /// Zero-based index.
-        index: usize,
-        /// Total waypoints.
-        total: usize,
-        /// Waypoint label.
-        label: String,
-    },
-    /// Recording finished; the file is written.
-    Finished {
-        /// Path the sidecar wrote.
-        output: String,
-    },
-}
-
-/// Why a capture failed.
-#[derive(Debug, Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum CaptureError {
-    /// The sidecar script is missing.
-    #[error("capture sidecar not found at `{0}`; run `npm install` in capture/")]
-    SidecarMissing(PathBuf),
-
-    /// No display was available, so the sidecar could only have run headless.
+    #[error("the capture sidecar exited with status {0}")]
+    SidecarFailed(i32),
     #[error(
         "no display available: Matterport is WebGL and headless Chromium falls back to \
          SwiftShader, which produces unusable footage. Set DISPLAY to a real or Xvfb display."
     )]
     NoDisplay,
-
-    /// The sidecar could not be started.
-    #[error("could not start the capture sidecar: {0}")]
-    Spawn(#[source] std::io::Error),
-
-    /// The sidecar exited non-zero.
-    #[error("capture sidecar exited with status {status}: {stderr}")]
-    SidecarFailed {
-        /// Exit status, as reported by the OS.
-        status: String,
-        /// Whatever the sidecar wrote to stderr.
-        stderr: String,
-    },
-
-    /// The sidecar finished without reporting an output file.
-    #[error("capture sidecar produced no output file")]
+    #[error("capture sidecar not built at `{0}`; run `make sidecar-build`")]
+    SidecarMissing(String),
+    #[error("the sidecar produced no video file")]
     NoOutput,
-
-    /// Reading from the sidecar failed.
-    #[error("i/o error talking to the capture sidecar: {0}")]
-    Io(#[source] std::io::Error),
-
-    /// The request could not be serialised.
-    #[error("could not encode the capture request: {0}")]
-    Encode(#[source] serde_json::Error),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
 }
 
-/// Runs captures via the sidecar.
-#[derive(Debug, Clone)]
-pub struct Capturer {
-    config: SidecarConfig,
+/// One beat of the camera path.
+///
+/// Deliberately coarse. Matterport moves sweep to sweep, so there is no
+/// point modelling continuous camera position -- you move, you stop, you
+/// rotate, you hold.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Beat {
+    /// Hold the current frame. Use after arriving in a room.
+    Hold { seconds: f32 },
+    /// Advance one sweep toward the current heading.
+    Advance { seconds: f32 },
+    /// Rotate smoothly. Positive is clockwise.
+    Rotate { seconds: f32, clockwise: bool },
 }
 
-impl Capturer {
-    /// Build a capturer, checking that the sidecar can actually run.
-    ///
-    /// This fails fast rather than at capture time, because a capture is
-    /// minutes of wall-clock that we would rather not spend to discover a
-    /// missing display.
-    pub fn new(config: SidecarConfig) -> Result<Self, CaptureError> {
-        if !config.script.exists() {
-            return Err(CaptureError::SidecarMissing(config.script.clone()));
-        }
-        if config.display.as_deref().unwrap_or("").is_empty() {
-            return Err(CaptureError::NoDisplay);
-        }
-        Ok(Self { config })
-    }
+#[derive(Debug, Clone, Serialize)]
+pub struct CaptureRequest {
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+    pub out_dir: Utf8PathBuf,
+    pub beats: Vec<Beat>,
+    /// Seconds to wait for geometry and textures before the first beat.
+    pub warmup_seconds: f32,
+}
 
-    /// Run a capture, streaming progress to `progress`.
-    ///
-    /// Requires a display. Not runnable in CI; see the module docs.
-    pub async fn capture(
-        &self,
-        request: &CaptureRequest,
-        progress: mpsc::Sender<CaptureProgress>,
-    ) -> Result<PathBuf, CaptureError> {
-        let payload = serde_json::to_string(request).map_err(CaptureError::Encode)?;
+#[derive(Debug, Clone, Deserialize)]
+pub struct CaptureResult {
+    pub video_path: Utf8PathBuf,
+    pub duration_seconds: f32,
+}
 
-        let mut command = Command::new(&self.config.node_bin);
-        command
-            .arg(&self.config.script)
-            // The sidecar also refuses to run headless, but passing the flag
-            // explicitly means the intent is visible in `ps` output.
-            .arg("--headed")
-            .arg("--request")
-            .arg(&payload)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+/// Whether a camera path has been checked against a real tour.
+///
+/// [`default_walkthrough`] is a structural guess: nobody has opened the
+/// reference tour to confirm its room order. Making that explicit keeps a
+/// guess from being presented to an operator as a verified route.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum Provenance {
+    /// Someone walked this tour and confirmed the ordering.
+    Verified {
+        /// Model id the path was confirmed against.
+        model_id: String,
+    },
+    /// Structural guess, not confirmed against any tour.
+    Unverified {
+        /// Why it has not been confirmed.
+        reason: String,
+    },
+}
 
-        if let Some(display) = &self.config.display {
-            command.env("DISPLAY", display);
-        }
-
-        let mut child = command.spawn().map_err(CaptureError::Spawn)?;
-
-        let stdout = child.stdout.take().expect("stdout was piped");
-        let mut lines = BufReader::new(stdout).lines();
-        let mut output = None;
-
-        while let Some(line) = lines.next_line().await.map_err(CaptureError::Io)? {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            match serde_json::from_str::<CaptureProgress>(line) {
-                Ok(event) => {
-                    if let CaptureProgress::Finished { output: path } = &event {
-                        output = Some(PathBuf::from(path));
-                    }
-                    // A closed receiver means the caller stopped caring; that is
-                    // not a reason to abandon a capture that is already running.
-                    let _ = progress.send(event).await;
-                }
-                Err(_) => tracing::debug!(target: "tourcast::capture", line, "sidecar output"),
-            }
-        }
-
-        let status = child.wait().await.map_err(CaptureError::Io)?;
-        if !status.success() {
-            let stderr = match child.stderr.take() {
-                Some(handle) => read_to_string(handle).await,
-                None => String::new(),
-            };
-            return Err(CaptureError::SidecarFailed {
-                status: status.to_string(),
-                stderr,
-            });
-        }
-
-        output.ok_or(CaptureError::NoOutput)
+impl Provenance {
+    /// Whether the ordering has been checked against a real tour.
+    pub fn is_verified(&self) -> bool {
+        matches!(self, Self::Verified { .. })
     }
 }
 
-async fn read_to_string(handle: tokio::process::ChildStderr) -> String {
-    let mut buffer = String::new();
-    let mut lines = BufReader::new(handle).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
-        buffer.push_str(&line);
-        buffer.push('\n');
+/// Provenance of [`default_walkthrough`].
+///
+/// Separate from the beats themselves so the beats stay a plain `Vec<Beat>`
+/// for callers that do not care.
+pub fn default_walkthrough_provenance() -> Provenance {
+    Provenance::Unverified {
+        reason: "Room order has not been checked against the reference tour.".to_owned(),
     }
-    buffer
+}
+
+/// A camera path that opens on the dollhouse, enters through the front
+/// door, and walks a loop. See `.claude/skills/matterport-capture` for why
+/// this shape and not another.
+///
+/// # This ordering is a guess
+///
+/// The beat *shape* -- hold, rotate, advance, hold -- is deliberate and
+/// matches how Matterport moves. The specific ordering is not: nobody has
+/// opened the reference tour to check its room order. It is deliberately
+/// expressed as relative moves rather than named rooms, so it degrades to
+/// generic-but-usable footage on any space. See
+/// [`default_walkthrough_provenance`].
+pub fn default_walkthrough() -> Vec<Beat> {
+    vec![
+        Beat::Hold { seconds: 6.0 },
+        Beat::Rotate {
+            seconds: 1.6,
+            clockwise: true,
+        },
+        Beat::Hold { seconds: 2.0 },
+        Beat::Advance { seconds: 1.2 },
+        Beat::Hold { seconds: 2.0 },
+        Beat::Advance { seconds: 1.2 },
+        Beat::Rotate {
+            seconds: 1.0,
+            clockwise: false,
+        },
+        Beat::Hold { seconds: 3.0 },
+        Beat::Advance { seconds: 1.2 },
+        Beat::Advance { seconds: 1.2 },
+        Beat::Rotate {
+            seconds: 0.9,
+            clockwise: true,
+        },
+        Beat::Hold { seconds: 3.5 },
+        Beat::Advance { seconds: 1.2 },
+        Beat::Hold { seconds: 2.0 },
+        Beat::Advance { seconds: 1.2 },
+        Beat::Rotate {
+            seconds: 0.8,
+            clockwise: false,
+        },
+        Beat::Hold { seconds: 2.5 },
+        Beat::Advance { seconds: 1.2 },
+        Beat::Advance { seconds: 1.2 },
+        Beat::Rotate {
+            seconds: 1.0,
+            clockwise: true,
+        },
+        Beat::Hold { seconds: 4.0 },
+    ]
+}
+
+pub async fn capture(
+    id: &ModelId,
+    options: &ShowcaseOptions,
+    aspect: Aspect,
+    beats: Vec<Beat>,
+    out_dir: &Utf8Path,
+) -> Result<CaptureResult, CaptureError> {
+    // Checked before spawning: a capture is minutes of wall-clock, and
+    // discovering a missing display halfway through wastes all of it.
+    if cfg!(target_os = "linux")
+        && std::env::var("DISPLAY")
+            .unwrap_or_default()
+            .trim()
+            .is_empty()
+    {
+        return Err(CaptureError::NoDisplay);
+    }
+
+    // The sidecar is TypeScript and runs from its compiled output, so a fresh
+    // checkout has no `dist/` until `npm run build` has run. Checked here so
+    // the failure names the fix instead of surfacing as a node module error.
+    if !std::path::Path::new(SIDECAR).exists() {
+        return Err(CaptureError::SidecarMissing(SIDECAR.to_owned()));
+    }
+
+    let (width, height) = aspect.dimensions();
+    let request = CaptureRequest {
+        url: options.to_url(id),
+        width,
+        height,
+        out_dir: out_dir.to_owned(),
+        beats,
+        warmup_seconds: 25.0,
+    };
+
+    let payload = serde_json::to_string(&request)?;
+    tracing::info!(url = %request.url, "starting capture");
+
+    let output = Command::new("node")
+        .arg(SIDECAR)
+        .arg("--request")
+        .arg(&payload)
+        .output()
+        .await?;
+
+    if !output.status.success() {
+        return Err(CaptureError::SidecarFailed(
+            output.status.code().unwrap_or(-1),
+        ));
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let line = stdout.lines().last().ok_or(CaptureError::NoOutput)?;
+    Ok(serde_json::from_str(line)?)
 }
 
 #[cfg(test)]
@@ -252,64 +218,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn refuses_to_build_without_a_display() {
-        let config = SidecarConfig {
-            node_bin: PathBuf::from("node"),
-            script: PathBuf::from("Cargo.toml"), // exists, so we reach the display check
-            display: None,
-        };
+    fn the_default_walkthrough_is_marked_unverified() {
+        assert!(
+            !default_walkthrough_provenance().is_verified(),
+            "the default path is a guess and must not claim otherwise"
+        );
+    }
+
+    #[test]
+    fn the_default_walkthrough_opens_on_a_hold() {
+        // The dollhouse fly-in is the best opening shot the viewer gets, so
+        // the path must not start by moving.
         assert!(matches!(
-            Capturer::new(config),
-            Err(CaptureError::NoDisplay)
+            default_walkthrough().first(),
+            Some(Beat::Hold { .. })
         ));
     }
 
     #[test]
-    fn reports_a_missing_sidecar_before_checking_the_display() {
-        let config = SidecarConfig {
-            node_bin: PathBuf::from("node"),
-            script: PathBuf::from("definitely/not/here.mjs"),
-            display: Some(":0".to_owned()),
-        };
-        assert!(matches!(
-            Capturer::new(config),
-            Err(CaptureError::SidecarMissing(_))
-        ));
-    }
-
-    #[test]
-    fn social_capture_is_vertical() {
-        let tour = TourRef::from_model_id("SxQL3iGyoDo").unwrap();
-        let request = CaptureRequest::social(
-            &tour,
-            CameraPath::unverified_default(),
-            PathBuf::from("out.mp4"),
-        );
-        assert!(request.height > request.width, "social video is vertical");
-    }
-
-    #[test]
-    fn progress_events_round_trip_as_json() {
-        let event = CaptureProgress::Waypoint {
-            index: 1,
-            total: 5,
-            label: "Second stop".to_owned(),
-        };
-        let encoded = serde_json::to_string(&event).unwrap();
-        assert_eq!(
-            serde_json::from_str::<CaptureProgress>(&encoded).unwrap(),
-            event
+    fn the_sidecar_path_points_at_compiled_output() {
+        // Not `src/record.ts`: node runs the tsc output, and `make
+        // sidecar-build` is what produces it.
+        assert!(
+            SIDECAR.ends_with(".js"),
+            "node cannot run the TypeScript source"
         );
     }
 
     #[test]
-    fn parses_a_finished_event_from_the_sidecar() {
-        let line = r#"{"event":"finished","output":"/tmp/out.mp4"}"#;
-        assert_eq!(
-            serde_json::from_str::<CaptureProgress>(line).unwrap(),
-            CaptureProgress::Finished {
-                output: "/tmp/out.mp4".to_owned()
-            }
-        );
+    fn beats_round_trip_as_json() {
+        let beats = default_walkthrough();
+        let encoded = serde_json::to_string(&beats).unwrap();
+        let decoded: Vec<Beat> = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.len(), beats.len());
     }
 }
