@@ -14,8 +14,9 @@ display. Those are absent from CI by design — see "Two things to know"
 below and the known gaps in [CLAUDE.md](CLAUDE.md).
 
 Dependency versions are resolved and pinned, with `Cargo.lock` and
-`capture/package-lock.json` committed. The toolchain is `stable`; it was
-pinned to 1.82, which cannot build the current dependency graph at all.
+`capture/package-lock.json` committed. The toolchain floats to the newest
+stable, matching CI; it was pinned to 1.82, which cannot build the current
+dependency graph at all.
 
 ## Architecture
 

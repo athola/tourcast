@@ -2,6 +2,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 CAPTURE_DIR := capture
+WASM_TARGET := wasm32-unknown-unknown
 TYPST_DIR   := typst
 OUT_DIR     := out
 
@@ -52,6 +53,12 @@ lint: lint-rust lint-ts ## Run all linters
 lint-rust: ## Clippy across the workspace, warnings are errors
 	cargo clippy --locked --workspace --all-targets --exclude tourcast-web -- -D warnings
 	cargo clippy --locked -p tourcast-web --no-default-features --features ssr -- -D warnings
+	# The wasm build is linted too. `typecheck-wasm` is a plain `cargo check`,
+	# so without this a warning that only appears under `hydrate` -- an import
+	# used solely inside a `#[server]` body, say -- is gated by nothing.
+	cargo clippy --locked -p tourcast-core --target $(WASM_TARGET) -- -D warnings
+	cargo clippy --locked -p tourcast-web --target $(WASM_TARGET) \
+		--no-default-features --features hydrate -- -D warnings
 
 .PHONY: lint-ts
 lint-ts: ## ESLint the Playwright capture sidecar
@@ -74,8 +81,8 @@ typecheck-rust: ## cargo check on the native targets
 # leak into core go unnoticed until the browser bundle broke.
 .PHONY: typecheck-wasm
 typecheck-wasm: ## cargo check the shared crate and Leptos client against wasm32
-	cargo check --locked -p tourcast-core --target wasm32-unknown-unknown
-	cargo check --locked -p tourcast-web --target wasm32-unknown-unknown \
+	cargo check --locked -p tourcast-core --target $(WASM_TARGET)
+	cargo check --locked -p tourcast-web --target $(WASM_TARGET) \
 		--no-default-features --features hydrate
 
 .PHONY: typecheck-ts

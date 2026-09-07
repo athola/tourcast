@@ -49,6 +49,11 @@ Read the skill that covers what you are touching. They are in
   `tourcast-web` — checking only the web crate would let a leak into core go
   unnoticed until the browser bundle broke.
 
+  `make lint-rust` also runs clippy against wasm32 with `-D warnings`.
+  `typecheck-wasm` is a plain `cargo check`, so without that a warning
+  appearing only under `hydrate` — an import used solely inside a `#[server]`
+  body, for instance — would be gated by nothing.
+
 - **Recording a public tour is not permission to republish it.** Modelled in
   the type system, not left to this paragraph: `tourcast_core::Attestation`
   has `Owner`, `Licensed` and `PreviewOnly`; `PreviewOnly` is the `Default`
@@ -69,11 +74,17 @@ independently so their patch numbers diverge, but a minor mismatch surfaces
 as trait-resolution errors inside the `view!` macro that read as unrelated to
 versioning. Move all three together, then run both typechecks.
 
-The toolchain is `stable`, not a pin. It was pinned to 1.82, which cannot
-build the current dependency graph at all: cargo 1.82 rejects any transitive
-crate published with edition 2024 (`idna_adapter`, reached via `url`), and
-the error names that crate rather than the pin — so it reads as a broken
-dependency rather than a stale toolchain.
+The toolchain floats to the newest stable rather than pinning a version, which
+is what CI uses too (`dtolnay/rust-toolchain@stable`), so the two cannot
+drift. `rust-version` in `Cargo.toml` and `msrv` in `clippy.toml` declare the
+minimum actually built and tested — keep all three consistent, because an MSRV
+nobody exercises is a claim rather than a guarantee.
+
+It was pinned to 1.82, which cannot build the current dependency graph at all:
+cargo 1.82 rejects any transitive crate published with edition 2024
+(`idna_adapter`, reached via `url`), and the error names that crate rather
+than the pin — so it reads as a broken dependency rather than a stale
+toolchain.
 
 ## Leptos API notes
 

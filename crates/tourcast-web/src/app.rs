@@ -6,7 +6,7 @@
 use leptos::prelude::*;
 // Job status types come from `tourcast-core`, not `tourcast-jobs`: the browser
 // renders status, and `tourcast-jobs` is server-only (tokio, filesystem).
-use tourcast_core::{parse_link, Attestation, JobStatus, Phase};
+use tourcast_core::{parse_link, JobStatus, Phase};
 
 /// The HTML document shell rendered on the server.
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -257,7 +257,9 @@ pub struct StartJobInput {
 #[server(StartJob)]
 pub async fn start_job(input: StartJobInput) -> Result<String, ServerFnError> {
     use crate::server::AppState;
-    use tourcast_core::Aspect;
+    // Server-only: `Attestation` is used solely in this body, and importing it
+    // at module scope leaves an unused import in the wasm build.
+    use tourcast_core::{Aspect, Attestation};
 
     let state = use_context::<AppState>()
         .ok_or_else(|| ServerFnError::new("job queue is not configured"))?;

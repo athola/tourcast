@@ -79,7 +79,17 @@ error — it produces trait-resolution failures from inside the `view!` macro,
 naming `IntoView` or `Render` bounds, with no hint that versioning is
 involved. Move all three together.
 
-## The toolchain is `stable`, deliberately
+## The toolchain floats to newest stable, deliberately
+
+`rust-toolchain.toml` says `channel = "stable"`, and CI uses
+`dtolnay/rust-toolchain@stable`, so local and CI cannot drift apart.
+
+Three places state a version and must agree: `channel` here,
+`rust-version` in the workspace `Cargo.toml`, and `msrv` in `clippy.toml`.
+The last two declare what is actually built and tested. Do not set them below
+what you exercise — clippy suppresses lints whose suggested API postdates the
+`msrv`, so an understated MSRV quietly buys you weaker linting in exchange
+for a compatibility claim nothing verifies.
 
 It was pinned to `1.82`. That cannot build the current dependency graph:
 cargo 1.82 rejects any transitive crate published with edition 2024, and the
@@ -94,6 +104,13 @@ fn named `job_status` generates `JobStatus`, which collides with the domain
 type and produces a pile of E0255/E0117/E0560 errors all pointing at the
 attribute rather than at the name. The status endpoint is therefore
 `job_progress`, with an explicit `#[server(JobProgressQuery)]`.
+
+## Lint both targets
+
+`make lint-rust` runs clippy natively *and* against wasm32 with
+`-D warnings`. `typecheck-wasm` is a plain `cargo check`, so a warning that
+only appears under `hydrate` — an import used solely inside a `#[server]`
+body, say — would otherwise be gated by nothing.
 
 ## Never use `--all-features` on `tourcast-web`
 
