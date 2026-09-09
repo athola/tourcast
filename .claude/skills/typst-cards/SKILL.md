@@ -52,19 +52,29 @@ see two strings sitting on top of each other.
 All colour and font values live in `typst/lib/brand.typ`. Never hardcode a
 colour in a template. A rebrand should be one edit to that file.
 
-**The current palette is not the dealer's brand.** The tokens are a direction
-chosen for the trade, flagged as unverified at the top of `brand.typ`. Swap in
-the real values when you have them, and until then do not describe output as
-being in their brand.
+**The palette is Longview Home Center's own.** Sampled on 2026-09-09 from a
+screenshot of their site: navy `#345478`, brick red `#A85040`, badge cream
+`#F0ECE4`. The navy is the same value as their primary call-to-action button,
+so it is the house colour rather than one shade of it. `ink`, `muted` and
+`rule` are derived from that navy — the badge has no value doing body-copy
+work — and are commented as derived in `brand.typ`.
 
-Do not try to fetch them from this environment — it has been tried. Every
-outbound page fetch is refused by the egress proxy, their site included. Web
-search works but returns prose, and a text index does not carry hex values or
-images. Ask the dealer for a screenshot, the logo, or the values.
+Two things worth keeping if you resample:
 
-`title-safe` is the inset that keeps text clear of platform chrome —
-caption bars, profile overlays. Vertical formats need it most; Reels and
-TikTok both cover the bottom ~15%.
+- **Take the dominant solid-fill colour, not the average.** Averaging a
+  region drags the result toward grey because it includes every anti-aliased
+  edge pixel. Sampling their badge by mean gave `#3A5577`; by mode it gave
+  `#345478`, which is the real fill.
+- **Their identity is East Texas made literal** — a shield holding a pump jack
+  against pines, LONGVIEW in brick over a cream sunburst, HOME CENTER between
+  two stars on navy. Navy carries the design and the red is for emphasis only,
+  which is how the badge itself uses it. The star separating the address and
+  website on the business card is lifted from that mark; a separator taken
+  from the client's own logo is the opposite of the generic middle dot it
+  replaced.
+
+Their site sets everything but the badge in a bold grotesque, so the cards are
+sans throughout. A serif name would be a typeface they do not use anywhere.
 
 ## Print vs screen
 

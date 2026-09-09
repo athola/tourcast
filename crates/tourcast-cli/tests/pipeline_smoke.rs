@@ -260,14 +260,14 @@ async fn business_card_text_stays_inside_the_safe_area() {
         worst.unwrap()
     );
 
-    // The contact block is three lines: phone, email, then address and
-    // website sharing one. Measured, because the failure is silent in both
-    // directions -- in a fixed cell an over-long value overflows its
-    // neighbour, and across a break opportunity it quietly wraps instead. The
-    // safe-area check above catches the first; this catches the second.
+    // The last line of the card is the address and the website sharing a row.
+    // Measured, because the failure is silent in both directions -- in a fixed
+    // cell an over-long value overflows its neighbour, and across a break
+    // opportunity it quietly wraps instead. The safe-area check above catches
+    // the first; this catches the second.
     let mut bands: Vec<(u32, u32)> = Vec::new();
     let mut start: Option<u32> = None;
-    for y in (h * 55 / 100)..h {
+    for y in BELOW_BAND_PX..h {
         let row_has_ink = (limit..(w - limit)).any(|x| inked(x, y));
         match (row_has_ink, start) {
             (true, None) => start = Some(y),
@@ -282,25 +282,30 @@ async fn business_card_text_stays_inside_the_safe_area() {
         bands.push((s, h));
     }
 
-    assert_eq!(
-        bands.len(),
-        3,
-        "expected 3 contact lines (phone, email, address + website), found {}",
+    // Every text band below the masthead, not a fixed window. An earlier
+    // version scanned from 55% down the card and counted an exact number of
+    // lines, which broke the moment the type changed and the job title drifted
+    // into the window -- the test failed on a card that was perfectly fine.
+    assert!(
+        bands.len() >= 3,
+        "expected at least the name, phone, email and contact lines below the \
+         masthead, found {} text bands",
         bands.len()
     );
 
-    // Counting bands is not enough on its own. The block sets `leading: 0`, so
-    // a wrapped pair has no blank row between its two lines and merges into a
-    // single band -- it is twice as tall, not twice as many. Height is what
-    // separates one line from two.
-    let email_line = bands[1].1 - bands[1].0;
-    let last_line = bands[2].1 - bands[2].0;
+    // Height, not count. The block sets `leading: 0`, so a wrapped pair has no
+    // blank row between its two lines and merges into a single band: it is
+    // twice as tall, not twice as many. One 6.5pt line is about 27px at
+    // 300ppi, so two would be past 50.
+    const ONE_LINE_MAX_PX: u32 = 40;
+    let last = bands.last().copied().expect("checked non-empty above");
+    let last_height = last.1 - last.0;
     assert!(
-        last_line * 5 < email_line * 8,
+        last_height <= ONE_LINE_MAX_PX,
         "the address and website are no longer on one line: that band is \
-         {last_line}px tall against {email_line}px for a single line, so it has \
-         wrapped. Together they need about 212pt at 6.5pt and the content area \
-         is 234pt -- reduce their size or shorten a value."
+         {last_height}px tall, and a single line at this size is about 27px. \
+         Together they need roughly 212pt at 6.5pt and the content area is \
+         234pt -- reduce their size or shorten a value."
     );
 }
 

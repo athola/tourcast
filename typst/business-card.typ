@@ -17,49 +17,36 @@
 )
 #set text(font: sans, fill: ink)
 
-// Full-bleed masthead. Runs off all three edges so a wandering trim still
-// leaves a clean band rather than a sliver of paper above it.
+// Full-bleed masthead in the house navy. Runs off all three edges so a
+// wandering trim still leaves a clean band rather than a sliver of paper
+// above it.
 #let band-height = card-bleed + 0.44in
-#place(
-  top,
-  rect(width: 100%, height: band-height, fill: field),
-)
+#place(top, rect(width: 100%, height: band-height, fill: navy))
 
-// The company, reversed out of the band. Set in the serif and given a little
-// tracking: at this size the letterforms need the air, and it is the one
-// element meant to be legible at arm's length.
+// The company, reversed out of the band. Letterspaced to echo the badge,
+// where HOME CENTER is set wide across the navy panel.
 #place(
   top + left,
   dx: card-safe,
-  dy: card-bleed + 0.155in,
-  text(font: serif, size: 12.5pt, weight: "bold", fill: paper, tracking: 0.4pt)[
-    #d.agent.company
+  dy: card-bleed + 0.165in,
+  text(font: sans, size: 12pt, weight: "bold", fill: paper, tracking: 0.9pt)[
+    #upper(d.agent.company)
   ],
 )
 
-// A single brass keyline sitting on the band's lower edge. It is structure,
-// not decoration: it separates two colour fields that would otherwise meet at
-// a hard seam, and it is where a printer's trim error becomes visible rather
-// than invisible.
-#place(
-  top,
-  dy: band-height,
-  rect(width: 100%, height: 1.6pt, fill: brass),
-)
+// Brick keyline on the band's lower edge. Structure rather than decoration:
+// it separates two colour fields that would otherwise meet at a hard seam,
+// and it is the same red-against-navy relationship the badge uses.
+#place(top, dy: band-height, rect(width: 100%, height: 1.6pt, fill: brick))
 
 #place(
   top + left,
   dx: card-safe,
   dy: band-height + 0.26in,
   block(width: card-page.w - 2 * card-safe)[
-    #text(font: serif, size: 15pt, weight: "bold")[#d.agent.name]
-    #v(-0.60em)
-    #text(
-      font: serif,
-      size: 8.5pt,
-      style: "italic",
-      fill: muted,
-    )[#d.agent.title]
+    #text(font: sans, size: 14pt, weight: "bold")[#d.agent.name]
+    #v(-0.45em)
+    #text(font: sans, size: 8pt, fill: muted)[#d.agent.title]
   ],
 )
 
@@ -94,16 +81,18 @@
       // fit in 222pt, but 12pt of margin leaves no room for a longer street
       // address to arrive later without colliding.
       //
-      // Separated by space rather than a middle dot: a dot between two unlike
-      // things reads as decoration, and joined meta strings are one of the
-      // commonest tells of generated layout.
+      // The star between them is lifted from the badge, which sets HOME CENTER
+      // between two of them. A separator taken from the client's own mark is
+      // the opposite of the generic middle dot it replaces.
       [
         #text(font: sans, size: 6.5pt, fill: muted)[#d.agent.address]
-        #h(11pt)
+        #h(7pt)
+        #text(font: sans, size: 5pt, fill: brick, baseline: -0.5pt)[★]
+        #h(7pt)
         #text(
           font: sans,
           size: 6.5pt,
-          fill: brass,
+          fill: brick,
           weight: "bold",
         )[#d.agent.website]
       ],
