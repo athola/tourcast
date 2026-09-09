@@ -1,12 +1,27 @@
 // Brand tokens. Every card pulls from here so a colour change is one edit.
 //
 // ⚠ UNVERIFIED AGAINST THE DEALER'S ACTUAL BRAND.
-// longviewhomecenter.com is blocked by this environment's network policy, so
-// nobody on this side has seen Longview Home Center's real colours, logo or
-// typefaces. The values below are a direction chosen for the trade — an East
-// Texas manufactured-home dealer — not a match to their identity. Replace
-// them with the real ones and every card updates; that is what this file is
-// for. Until then, do not describe output as being in their brand.
+// The values below are a direction chosen for the trade — an East Texas
+// manufactured-home dealer — not a match to Longview Home Center's identity.
+// Replace them with the real ones and every card updates; that is what this
+// file is for. Until then, do not describe output as being in their brand.
+//
+// Do not spend time trying to fetch them from here. This has been attempted
+// and it does not work:
+//   - longviewhomecenter.com is refused by the egress proxy, as is every
+//     other host (aggregator listings, social profiles, even wikipedia.org).
+//     Both curl and the fetch tool return EGRESS_BLOCKED.
+//   - Web search does resolve and reads their pages, but returns prose only.
+//     Three queries aimed at the logo and colour scheme each came back
+//     explicitly saying no visual branding information was available. Hex
+//     values live in CSS and image files, which a text index does not carry.
+// Get the palette from the dealer: a screenshot, the logo file, or the hex
+// values. It is one edit here.
+//
+// What that research did establish is that the contact details on the card
+// are right: the company name, 2403 S Eastman Rd and (903) 212-1440 in
+// assets/listing.example.json are corroborated by their own site, their
+// Longview Chamber listing and their social profiles.
 
 // A light card, deliberately. A dark ground looks good on screen and prints
 // badly at this size: heavy ink coverage on a 3.5x2in card scuffs at the

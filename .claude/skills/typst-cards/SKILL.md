@@ -52,12 +52,15 @@ see two strings sitting on top of each other.
 All colour and font values live in `typst/lib/brand.typ`. Never hardcode a
 colour in a template. A rebrand should be one edit to that file.
 
-**The current palette is not the dealer's brand.** `longviewhomecenter.com` is
-blocked by this environment's network policy, so nobody here has seen Longview
-Home Center's real colours, logo or typefaces. The tokens are a direction
+**The current palette is not the dealer's brand.** The tokens are a direction
 chosen for the trade, flagged as unverified at the top of `brand.typ`. Swap in
 the real values when you have them, and until then do not describe output as
 being in their brand.
+
+Do not try to fetch them from this environment — it has been tried. Every
+outbound page fetch is refused by the egress proxy, their site included. Web
+search works but returns prose, and a text index does not carry hex values or
+images. Ask the dealer for a screenshot, the logo, or the values.
 
 `title-safe` is the inset that keeps text clear of platform chrome —
 caption bars, profile overlays. Vertical formats need it most; Reels and
