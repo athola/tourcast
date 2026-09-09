@@ -80,6 +80,40 @@ past what is comfortable to read. Letting a caption trail the audio by a beat
 is normal practice and better than paraphrasing the speech, which is what a
 caption is supposed to reproduce.
 
+## What has actually been verified
+
+The tour itself has **never been opened**. Not once, from this side. The
+Matterport host is refused by this environment's network policy and there is
+no GPU here, so no capture and no metadata fetch is possible. Every claim
+below is therefore sourced from somewhere other than the footage, and is
+labelled with which.
+
+**Independently corroborated.** The model id `TpHDzFKGCGi` parses from the
+link; `tourcast inspect` produces it and the capture URL offline. The
+specifications — 4 bed, 3 bath, 2,340 sq ft, 32x82, built by Kabco — are
+confirmed by Kabco Builders' own model page and by five unrelated dealer
+listings, which also add that it is a two-section Ranch in the KB 32' Platinum
+Doubles series. The dealer contact details are confirmed by Longview Home
+Center's site, their Chamber of Commerce listing and their social profiles.
+
+**Model-level only, not this unit.** Manufacturer listings describe standard
+kitchen and utility fittings for the KB-3251 — stainless sink, electric range,
+dishwasher, oak raised-panel cabinets, cabinets over the washer and dryer.
+These are deliberately **not** in the script. They describe the model as
+built, and this dealer sells the plan with customisable finishes, so the unit
+in the tour may differ. Confirm against the footage before any of it is said
+aloud.
+
+**Not verified at all.** Anything about the tour: which room the camera enters
+first, what order the rooms come in, how the space is staged, what the
+finishes actually are in this unit. That is why the demo script asserts no
+room content and why `default_walkthrough_provenance()` still returns
+`Provenance::Unverified`.
+
+The one room-adjacent line in the demo script is "four bedrooms, three baths",
+which is a count off the spec sheet rather than a claim about what is on
+screen, and it is corroborated by the manufacturer.
+
 ## Delivery notes
 
 - Read the phone number in digit pairs, not as a single number. It is the one
