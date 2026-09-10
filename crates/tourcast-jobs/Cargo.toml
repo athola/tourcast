@@ -1,0 +1,21 @@
+[package]
+name = "tourcast-jobs"
+description = "Async job queue with persisted status, wrapping the capture/render/assemble pipeline."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+tourcast-core = { path = "../tourcast-core" }
+tourcast-capture = { path = "../tourcast-capture" }
+tourcast-render = { path = "../tourcast-render" }
+tourcast-video = { path = "../tourcast-video" }
+
+camino = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }

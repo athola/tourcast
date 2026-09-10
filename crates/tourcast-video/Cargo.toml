@@ -1,0 +1,15 @@
+[package]
+name = "tourcast-video"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tourcast-core = { path = "../tourcast-core" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+camino.workspace = true

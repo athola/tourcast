@@ -1,0 +1,22 @@
+[package]
+name = "tourcast-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tourcast"
+path = "src/main.rs"
+
+[dependencies]
+tourcast-core = { path = "../tourcast-core" }
+tourcast-capture = { path = "../tourcast-capture" }
+tourcast-render = { path = "../tourcast-render" }
+tourcast-video = { path = "../tourcast-video" }
+anyhow.workspace = true
+clap.workspace = true
+camino.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
