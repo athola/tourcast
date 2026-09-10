@@ -135,11 +135,31 @@ forever is worse than admitting it died.
   `--allow-unverified-path`. Preview cuts are unaffected.
 - **No real capture has ever run, and cannot run here.** This environment has
   no GPU (`/dev/dri` is absent) and the agent proxy policy-denies
-  `my.matterport.com`, so neither a capture nor a metadata fetch is possible;
-  the room order cannot be settled from this side at all. Everything
-  downstream is exercised against a synthetic stand-in, which says nothing
-  about whether the camera path suits the tour. The ⚠ lines in
-  `assets/TpHDzFKGCGi.voiceover.md` are the copy that depends on it.
+  `my.matterport.com`, so no footage can be produced. Everything downstream is
+  exercised against a synthetic stand-in, which says nothing about whether the
+  camera path suits the tour.
+
+  **A GPU is required for footage, not for understanding the tour.** These are
+  separate problems and it is worth not conflating them:
+
+  | Capability | Needs a GPU | Needs network |
+  | --- | --- | --- |
+  | Ingest a link — model id, capture URL | no | no |
+  | Read the tour — sweeps, room labels, ordering | **no** | yes, plus an API key |
+  | Record footage | **yes** | yes |
+
+  Matterport's Model API is GraphQL over HTTP at `api.matterport.com`. It
+  returns sweeps with their labels, positions, floor and room associations —
+  the exact data `Provenance::Verified` wants — as plain JSON, with no
+  rendering and therefore no GPU. The key is account-scoped, so whoever owns
+  this tour has to issue one.
+
+  So the camera-path gap is closable without any GPU at all, by a `tourcast`
+  subcommand that queries the Model API and emits a verified path. That would
+  run in CI. Only the footage genuinely needs the hardware, and even then it
+  need not be a local machine: a cloud GPU instance with a virtual display
+  works, whereas Xvfb alone does not, because Xvfb has no GPU and Chromium
+  falls back to SwiftShader.
 - **`typst` and `ffmpeg` are still not vendored**, but both are now installed
   in CI and exercised there. `make smoke` renders a real card, synthesizes a
   clip, assembles with real ffmpeg and probes the result; CI runs it after

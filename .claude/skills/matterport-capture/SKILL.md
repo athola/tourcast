@@ -87,6 +87,19 @@ a video file of the right length containing nothing usable.
 `xvfb-run` provides a display, so the guard passes, but Xvfb has no GPU. Use
 it only on a host that exposes one.
 
+## Reading a tour does not need a GPU
+
+Recording footage needs one, because Matterport draws through WebGL. Knowing
+what is *in* the tour does not: the Model API is GraphQL over HTTP at
+`api.matterport.com` and returns sweeps with labels, positions, and floor and
+room associations as plain JSON. No rendering, no display, no GPU, and it runs
+in CI.
+
+That is the route to a `Provenance::Verified` camera path. It needs an
+account-scoped API key, so whoever owns the tour has to issue one. Do not
+assume the only way to learn a room order is to watch a capture — that
+conflates two separate problems and sends you after hardware you may not need.
+
 ## The default camera path is a guess
 
 `default_walkthrough()` has a deliberate *shape* — hold, rotate, advance,
