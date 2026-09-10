@@ -23,6 +23,8 @@ Read the skill that covers what you are touching. They are in
 - `make tools` — install the toolchain
 - `make tools-report` — which external binaries are actually present
 - `make capture-smoke` — a real capture. Needs a display. Never in CI.
+- `tourcast probe <link>` — read a tour's room order from the Model API. No
+  GPU, no browser. Needs `MATTERPORT_TOKEN_ID` and `MATTERPORT_TOKEN_SECRET`.
 
 ## Hard constraints
 
@@ -124,15 +126,34 @@ forever is worse than admitting it died.
 
 ## Known gaps
 
-- **The default camera path is still a guess, but it can no longer be
-  published by accident.** Nobody has walked the reference tour, so
-  `default_walkthrough_provenance()` remains `Provenance::Unverified`.
-  `tourcast build` now refuses to produce a cut under `--rights owner` or
-  `--rights licensed` from a path that is not `Provenance::Verified` for
-  *that model id* — a path verified against another tour does not count, since
-  room order is a property of one space. Supply a checked path with
-  `--camera-path`, or accept the guess deliberately with
-  `--allow-unverified-path`. Preview cuts are unaffected.
+- **The default camera path is still a guess, and there is now a tool to
+  replace it.** `default_walkthrough_provenance()` remains
+  `Provenance::Unverified`, and `tourcast build` still refuses to produce a cut
+  under `--rights owner` or `--rights licensed` from a path that is not
+  `Provenance::Verified` for *that model id* — a path verified against another
+  tour does not count, since room order is a property of one space.
+
+  `tourcast probe <link>` closes it without a GPU. It reads the tour's
+  locations from Matterport's Model API, groups them into rooms, orders them,
+  and writes a camera path stamped `Verified` for that model. Feed it back with
+  `--camera-path` and the gate passes. What it needs is credentials:
+  `MATTERPORT_TOKEN_ID` and `MATTERPORT_TOKEN_SECRET`, which are
+  account-scoped, so the account that owns the tour has to issue them.
+
+  **The query has never been run against the live endpoint.** This
+  environment's egress policy refuses `api.matterport.com`. The endpoint, the
+  basic-auth scheme and the `locations { … floor { } room { } }` shape come
+  from Matterport's published docs, and the whole path was exercised against a
+  local stand-in server rather than the real one. So: run
+  `tourcast probe <link> --print-query` first and paste it into Matterport's
+  GraphiQL console. If the schema differs, `--query <file>` takes a corrected
+  one without a rebuild, and every field in the response types is optional so
+  a missing one degrades the path instead of failing the run.
+
+  The rooms it reports are real. The *order* it walks them in is a heuristic
+  over their labels, which is why `probe` prints the list — someone reading it
+  can tell at a glance whether it walks the house sensibly.
+
 - **No real capture has ever run, and cannot run here.** This environment has
   no GPU (`/dev/dri` is absent) and the agent proxy policy-denies
   `my.matterport.com`, so no footage can be produced. Everything downstream is

@@ -7,6 +7,8 @@
 //! meaningful extra work. The sidecar is ~100 lines of TypeScript and is
 //! typechecked in CI, so the seam is cheap.
 
+pub mod model;
+
 use camino::{Utf8Path, Utf8PathBuf};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;

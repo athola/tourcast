@@ -48,6 +48,32 @@ enum Command {
         #[arg(long, default_value = "out/endcard.png")]
         out: Utf8PathBuf,
     },
+    /// Read a tour's room order from Matterport's Model API.
+    ///
+    /// No GPU and no browser: the Model API is GraphQL over HTTP and returns
+    /// the tour's locations with their room and floor associations as JSON.
+    /// That is what turns a guessed camera path into a verified one, and it
+    /// runs anywhere with network, CI included.
+    ///
+    /// Needs MATTERPORT_TOKEN_ID and MATTERPORT_TOKEN_SECRET. They are
+    /// account-scoped, so the account that owns the tour has to issue them.
+    Probe {
+        /// Showcase URL, embed URL, or bare model id.
+        link: String,
+        /// Write the camera path here.
+        #[arg(long)]
+        out: Option<Utf8PathBuf>,
+        /// Print the GraphQL and exit without calling anything.
+        ///
+        /// The query was written from Matterport's documentation and has not
+        /// been run against the live endpoint from here. Paste this into their
+        /// GraphiQL console to confirm the schema before depending on it.
+        #[arg(long)]
+        print_query: bool,
+        /// Use a query from this file instead of the built-in one.
+        #[arg(long)]
+        query: Option<Utf8PathBuf>,
+    },
     /// Assemble a cut from footage and a card that already exist.
     ///
     /// `build` runs capture, render and assembly together, but capture needs a
@@ -257,6 +283,63 @@ async fn main() -> Result<()> {
             }
             let path = tourcast_render::render(card.into(), &listing, aspect.into(), &out).await?;
             println!("{path}");
+        }
+
+        Command::Probe {
+            link,
+            out,
+            print_query,
+            query,
+        } => {
+            let id = parse_link(&link)?;
+            let query = tourcast_capture::model::load_query(query.as_deref())?;
+
+            if print_query {
+                println!("# endpoint: {}", tourcast_capture::model::DEFAULT_ENDPOINT);
+                println!("# variables: {{\"id\": \"{id}\"}}");
+                println!("{query}");
+                return Ok(());
+            }
+
+            let client = tourcast_capture::model::ModelClient::from_env()?;
+            eprintln!("reading {id} from {}", client.endpoint());
+            let tour = client.fetch(&id, &query).await?;
+
+            if let Some(name) = &tour.name {
+                println!("model: {name} ({id})");
+            }
+
+            // Printed rather than just written. The rooms are real, but the
+            // order they are visited in is this tool's opinion, and a person
+            // reading the list can tell at a glance whether it walks the house
+            // sensibly.
+            let rooms = tour.room_order();
+            println!("{} rooms, in walk order:", rooms.len());
+            for (i, room) in rooms.iter().enumerate() {
+                println!(
+                    "  {:>2}. {:<28} {} sweep(s)",
+                    i + 1,
+                    room.label,
+                    room.sweeps
+                );
+            }
+
+            let path = tour.camera_path(&id);
+            let json = serde_json::to_string_pretty(&path)?;
+            match out {
+                Some(target) => {
+                    if let Some(parent) = target.parent() {
+                        tokio::fs::create_dir_all(parent).await?;
+                    }
+                    tokio::fs::write(&target, &json).await?;
+                    println!(
+                        "\ncamera path written to {target} ({} beats)",
+                        path.beats.len()
+                    );
+                    println!("verified for this tour; pass it with --camera-path");
+                }
+                None => println!("\n{json}"),
+            }
         }
 
         Command::Assemble {

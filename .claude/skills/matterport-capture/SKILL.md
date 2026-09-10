@@ -95,10 +95,18 @@ what is *in* the tour does not: the Model API is GraphQL over HTTP at
 room associations as plain JSON. No rendering, no display, no GPU, and it runs
 in CI.
 
-That is the route to a `Provenance::Verified` camera path. It needs an
-account-scoped API key, so whoever owns the tour has to issue one. Do not
-assume the only way to learn a room order is to watch a capture — that
-conflates two separate problems and sends you after hardware you may not need.
+That is the route to a `Provenance::Verified` camera path, and it is built:
+`tourcast probe <link>` fetches the locations, groups them into rooms, orders
+them and writes a path stamped for that model id. It needs an account-scoped
+API key, so whoever owns the tour has to issue one. Do not assume the only way
+to learn a room order is to watch a capture — that conflates two separate
+problems and sends you after hardware you may not need.
+
+Two cautions when you first use it. The query has never run against the live
+endpoint from here, so start with `--print-query` and check it in Matterport's
+GraphiQL console; `--query <file>` overrides it without a rebuild. And the
+rooms it returns are real while the order it walks them in is a heuristic over
+their labels, so read the list it prints before trusting the path.
 
 ## The default camera path is a guess
 
