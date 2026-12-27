@@ -3,7 +3,12 @@
 //! Compiles for both, so server-only imports sit inside the `#[server]` bodies.
 
 use leptos::prelude::*;
-use tourcast_core::{Aspect, Job};
+use tourcast_core::Aspect;
+#[cfg(not(feature = "demo"))]
+use tourcast_core::Job;
+
+#[cfg(feature = "demo")]
+pub use crate::demo::{get_job, start_job};
 
 /// Listing facts as typed. The server parses them, so there is one definition of
 /// what counts as valid.
@@ -52,28 +57,10 @@ fn queue() -> Result<crate::server::Queue, ServerFnError> {
 }
 
 /// Queue a job. The work takes minutes; poll [`get_job`].
+#[cfg(not(feature = "demo"))]
 #[server(StartJob)]
 pub async fn start_job(input: StartJobInput) -> Result<Job, ServerFnError> {
-    use tourcast_core::Attestation;
-
-    let rights = match input.basis.as_str() {
-        "owner" => Attestation::Owner {
-            declared_by: "web".to_owned(),
-        },
-        "licensed" => {
-            if input.licensor.trim().is_empty() || input.reference.trim().is_empty() {
-                return Err(ServerFnError::new(
-                    "Say who gave permission and which agreement it is in.",
-                ));
-            }
-            Attestation::Licensed {
-                licensor: input.licensor.trim().to_owned(),
-                reference: input.reference.trim().to_owned(),
-            }
-        }
-        // Anything unrecognised gets the restrictive basis.
-        _ => Attestation::PreviewOnly,
-    };
+    let rights = rights(&input).map_err(ServerFnError::new)?;
     let listing = input
         .listing
         .as_ref()
@@ -93,6 +80,7 @@ pub async fn start_job(input: StartJobInput) -> Result<Job, ServerFnError> {
         .map_err(|e| ServerFnError::new(e.to_string()))
 }
 
+#[cfg(not(feature = "demo"))]
 #[server(GetJob)]
 pub async fn get_job(id: String) -> Result<Job, ServerFnError> {
     queue()?
@@ -101,10 +89,33 @@ pub async fn get_job(id: String) -> Result<Job, ServerFnError> {
         .map_err(|e| ServerFnError::new(e.to_string()))
 }
 
+/// What the answer about publishing permits.
+#[cfg(any(feature = "ssr", feature = "demo"))]
+pub(crate) fn rights(input: &StartJobInput) -> Result<tourcast_core::Attestation, String> {
+    use tourcast_core::Attestation;
+
+    Ok(match input.basis.as_str() {
+        "owner" => Attestation::Owner {
+            declared_by: "web".to_owned(),
+        },
+        "licensed" => {
+            if input.licensor.trim().is_empty() || input.reference.trim().is_empty() {
+                return Err("Say who gave permission and which agreement it is in.".to_owned());
+            }
+            Attestation::Licensed {
+                licensor: input.licensor.trim().to_owned(),
+                reference: input.reference.trim().to_owned(),
+            }
+        }
+        // Anything unrecognised gets the restrictive basis.
+        _ => Attestation::PreviewOnly,
+    })
+}
+
 /// Turn typed text into a listing. A card missing its phone number is worse than
 /// no card, so the fields the card is built around are required.
-#[cfg(feature = "ssr")]
-fn parse_listing(input: &ListingInput) -> Result<tourcast_core::Listing, String> {
+#[cfg(any(feature = "ssr", feature = "demo"))]
+pub(crate) fn parse_listing(input: &ListingInput) -> Result<tourcast_core::Listing, String> {
     use tourcast_core::{Agent, Listing};
 
     let missing: Vec<&str> = [

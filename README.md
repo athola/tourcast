@@ -14,6 +14,8 @@ make tools-report   # what is actually present; ffmpeg is yours to install
 make check          # format, lint, typecheck, test
 make smoke          # render and assemble with real typst and ffmpeg
 make dev            # the web app, with hot reload
+make demo           # the web app without its server, as published at
+                    # https://athola.github.io/tourcast/
 
 cargo run -p tourcast-cli -- --help
 ```

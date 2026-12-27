@@ -13,7 +13,10 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
         <html lang="en">
             <head>
                 <meta charset="utf-8" />
-                <meta name="viewport" content="width=device-width, initial-scale=1" />
+                <meta
+                    name="viewport"
+                    content="width=device-width, initial-scale=1, viewport-fit=cover"
+                />
                 <meta name="theme-color" content="#345478" />
                 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
                 <link
@@ -57,6 +60,12 @@ fn set_address(address: &str) {
     }
 }
 
+#[cfg(not(feature = "demo"))]
+fn demo_notice() {}
+
+#[cfg(feature = "demo")]
+use crate::demo::notice as demo_notice;
+
 #[component]
 pub fn App() -> impl IntoView {
     // Held here so the form keeps its contents while a job is on screen.
@@ -66,7 +75,7 @@ pub fn App() -> impl IntoView {
 
     let on_start = Callback::new(move |job: Job| {
         let id = job.id.to_string();
-        set_address(&format!("/?job={id}"));
+        set_address(&format!("?job={id}"));
         started.set(Some(job));
         job_id.set(Some(id));
     });
@@ -74,7 +83,7 @@ pub fn App() -> impl IntoView {
         if let Some(job) = job {
             form.refill(&job);
         }
-        set_address("/");
+        set_address("./");
         started.set(None);
         job_id.set(None);
     });
@@ -83,6 +92,7 @@ pub fn App() -> impl IntoView {
         <header class="masthead">
             <p class="wordmark">"Tourcast"</p>
         </header>
+        {demo_notice()}
         {move || match job_id.get() {
             None => view! { <CutForm form on_start /> }.into_any(),
             Some(id) => {

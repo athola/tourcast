@@ -79,7 +79,7 @@ pub fn JobScreen(
         }
     });
     on_cleanup(|| {
-        #[cfg(feature = "hydrate")]
+        #[cfg(not(feature = "ssr"))]
         document().set_title("Tourcast");
     });
 
@@ -89,23 +89,22 @@ pub fn JobScreen(
                 .map(|j| format!("Tour {}, {}", j.model, shape_class(j.aspect)))
         })
     };
-    let source = format!("/cuts/{id}");
+    #[cfg(not(feature = "demo"))]
+    let source = Signal::stored(format!("/cuts/{id}"));
+    #[cfg(feature = "demo")]
+    let source = Signal::derive(move || job.with(|j| j.as_ref().map(crate::demo::sample)));
 
-    let stage = {
-        let source = source.clone();
-        move || {
-            // Read first: returning before it would leave nothing to wake this.
-            let phase = phase.get()?;
-            let aspect = job.with_untracked(|j| j.as_ref().map(|j| j.aspect))?;
-            let picture = match phase {
-                Phase::Complete => {
-                    view! { <video src=source.clone() controls playsinline autoplay muted></video> }
-                        .into_any()
-                }
-                phase => view! { <Scene moving=!phase.is_terminal() /> }.into_any(),
-            };
-            Some(view! { <Frame aspect>{picture}</Frame> })
-        }
+    let stage = move || {
+        // Read first: returning before it would leave nothing to wake this.
+        let phase = phase.get()?;
+        let aspect = job.with_untracked(|j| j.as_ref().map(|j| j.aspect))?;
+        let picture = match phase {
+            Phase::Complete => {
+                view! { <video src=source controls playsinline autoplay muted></video> }.into_any()
+            }
+            phase => view! { <Scene moving=!phase.is_terminal() /> }.into_any(),
+        };
+        Some(view! { <Frame aspect>{picture}</Frame> })
     };
 
     let leave = move |label: &'static str| {
@@ -136,7 +135,7 @@ pub fn JobScreen(
                     }}
                 </p>
                 <div class="actions">
-                    <a class="primary" href=source.clone() download=file>
+                    <a class="primary" href=source download=file>
                         "Download the video"
                     </a>
                     {leave("Make another video")}

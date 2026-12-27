@@ -69,7 +69,8 @@ in 140ms to 200ms with `--ease-out`. Reduced motion stops the walk.
 
 ## Before calling a screen done
 
-Check it in a browser at 320px, 390px and 1280px, by keyboard, and after a
+Check it in a browser at 320px, 390px and 1280px, on an opened foldable
+(890x626 and 626x890) and a phone on its side (678x466), by keyboard, and after a
 reload. Cover empty, wrong, waiting, running, finished, failed, and the server
 being away. Nothing focused may sit under the dock.
 

@@ -55,6 +55,8 @@ lint-rust: ## Clippy across the workspace, warnings are errors
 	cargo clippy --locked -p tourcast-core --target $(WASM_TARGET) -- -D warnings
 	cargo clippy --locked -p tourcast-web --target $(WASM_TARGET) \
 		--no-default-features --features hydrate -- -D warnings
+	cargo clippy --locked -p tourcast-web --target $(WASM_TARGET) \
+		--no-default-features --features demo -- -D warnings
 
 .PHONY: lint-ts
 lint-ts: ## ESLint the Playwright capture sidecar
@@ -77,6 +79,8 @@ typecheck-wasm: ## cargo check the shared crate and Leptos client against wasm32
 	cargo check --locked -p tourcast-core --target $(WASM_TARGET)
 	cargo check --locked -p tourcast-web --target $(WASM_TARGET) \
 		--no-default-features --features hydrate
+	cargo check --locked -p tourcast-web --target $(WASM_TARGET) \
+		--no-default-features --features demo
 
 .PHONY: typecheck-ts
 typecheck-ts: ## tsc with no emit
@@ -105,6 +109,18 @@ test: ## Run the Rust test suite
 .PHONY: dev
 dev: ## Run the Leptos web client with hot reload
 	cargo leptos watch
+
+# Needs a wasm-bindgen CLI of the version in Cargo.lock.
+DEMO_DIR := target/demo
+.PHONY: demo
+demo: ## Build the web app with no server behind it, as plain files for GitHub Pages
+	cargo build --locked --release --lib -p tourcast-web --target $(WASM_TARGET) \
+		--no-default-features --features demo
+	rm -rf $(DEMO_DIR)
+	mkdir -p $(DEMO_DIR)
+	cp crates/tourcast-web/public/* crates/tourcast-web/demo/* $(DEMO_DIR)
+	wasm-bindgen --target web --no-typescript --out-name tourcast --out-dir $(DEMO_DIR)/pkg \
+		target/$(WASM_TARGET)/release/tourcast_web.wasm
 
 .PHONY: build
 build: ## Release build of the web client and CLI

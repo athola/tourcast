@@ -17,7 +17,13 @@ minting ids are native-only, so they are in `tourcast-jobs`.
 ## The feature split
 
 `tourcast-web` builds twice from one source tree: `hydrate` for wasm32 in the
-browser, `ssr` for Axum. Never enable both, so never use `--all-features` on it.
+browser, `ssr` for Axum. A third build, `demo`, is the browser half alone, for
+GitHub Pages. Never enable two, so never use `--all-features` on it.
+
+`demo` replaces the bodies of `start_job` and `get_job` with `src/demo.rs`, which
+keeps one job in the browser and plays a sample clip as its video. Checks on a
+request belong in `api.rs`, where the server and the demo share them. Pages
+serves it from a subfolder, so client-side addresses must be relative.
 
 A `#[server]` body compiles only under `ssr`. Put server-only imports inside the
 body, or behind `#[cfg(feature = "ssr")]`; at module level they break the wasm
