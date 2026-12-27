@@ -10,6 +10,7 @@ Read the skill in `.claude/skills/` that covers what you are touching:
 
 - `matterport-capture` — link ingest, URL parameters, camera paths, `probe`
 - `typst-cards` — anything under `typst/`, the render data contract
+- `tourcast-ui` — how the web app looks, reads and behaves
 - `rust-leptos-workspace` — crates, features, dependency and toolchain versions
 - `webapp-testing`, `frontend-design`, `brand-guidelines` — vendored
 
@@ -50,4 +51,5 @@ video. CI runs both.
   before publishing.
 
 - **The web app always uses the built-in, unverified path,** and unlike
-  `tourcast build` it does not refuse to make a publishable cut from it.
+  `tourcast build` it does not refuse to make a publishable cut from it. It only
+  tells the user to watch the whole video first.

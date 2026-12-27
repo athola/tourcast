@@ -1,6 +1,10 @@
-//! Leptos client and server for the ingest interface.
+//! Leptos client and server for making a cut from a tour link.
 
+mod api;
 pub mod app;
+mod form;
+mod job;
+mod stage;
 
 #[cfg(feature = "ssr")]
 pub mod server;

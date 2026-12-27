@@ -2,7 +2,7 @@
 //!
 //! A capture takes minutes, far past any request timeout. So
 //! [`JobQueue::submit`] persists a queued record and returns an id, the work
-//! runs on a spawned task, and the client polls [`JobQueue::status`].
+//! runs on a spawned task, and the client polls [`JobQueue::job`].
 
 mod pipeline;
 mod store;
@@ -73,7 +73,7 @@ impl ProgressHandle {
     }
 }
 
-/// Accepts jobs, runs them in the background, answers status queries.
+/// Accepts jobs, runs them in the background, answers for their progress.
 pub struct JobQueue<P: Pipeline> {
     jobs: Arc<Jobs>,
     pipeline: Arc<P>,
@@ -141,14 +141,14 @@ impl<P: Pipeline> JobQueue<P> {
         Ok(id)
     }
 
-    /// Current status of a job.
-    pub async fn status(&self, id: &JobId) -> Result<JobStatus, QueueError> {
+    /// A job as it stands now.
+    pub async fn job(&self, id: &JobId) -> Result<Job, QueueError> {
         self.jobs
             .table
             .read()
             .await
             .get(id)
-            .map(|job| job.status.clone())
+            .cloned()
             .ok_or_else(|| QueueError::NotFound(id.clone()))
     }
 }
@@ -218,7 +218,7 @@ mod tests {
 
     async fn settle(queue: &JobQueue<FakePipeline>, id: &JobId) -> JobStatus {
         for _ in 0..300 {
-            let status = queue.status(id).await.unwrap();
+            let status = queue.job(id).await.unwrap().status;
             if status.phase.is_terminal() {
                 return status;
             }
@@ -238,7 +238,7 @@ mod tests {
         assert_eq!(status.output, Some(format!("out/{id}.mp4").into()));
 
         let reloaded = dir.queue(FakePipeline::default()).await;
-        assert_eq!(reloaded.status(&id).await.unwrap(), status);
+        assert_eq!(reloaded.job(&id).await.unwrap().status, status);
     }
 
     #[tokio::test]
@@ -287,7 +287,10 @@ mod tests {
         let runs = Arc::clone(&pipeline.runs);
         let queue = dir.queue(pipeline).await;
 
-        assert_eq!(queue.status(&job.id).await.unwrap().phase, Phase::Failed);
+        assert_eq!(
+            queue.job(&job.id).await.unwrap().status.phase,
+            Phase::Failed
+        );
         assert_eq!(runs.load(Ordering::SeqCst), 0);
     }
 }

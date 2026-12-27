@@ -33,7 +33,8 @@ link ──► tourcast-core      parse + validate + job types, wasm-safe
 ```
 
 A capture takes minutes, so the web app queues a job, returns an id, and polls
-for status.
+for status. The job is in the address, so the page can be closed and reopened,
+and the finished video plays and downloads there.
 
 Playwright drives the browser because it records video and handles GPU-backed
 pages out of the box, which the Rust options do not. It runs as a Node process

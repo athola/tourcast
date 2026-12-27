@@ -24,10 +24,16 @@ body, or behind `#[cfg(feature = "ssr")]`; at module level they break the wasm
 build or leave an unused import in it.
 
 `#[server]` also generates a struct named after the function in PascalCase. A
-server fn called `job_status` would collide with `JobStatus`, with errors that
-point at the attribute. Hence `job_progress` and `#[server(JobProgressQuery)]`.
+server fn called `job` would collide with `Job`, with errors that point at the
+attribute. Hence `get_job`.
 
 Effects do not run during SSR, so a timer inside one is client-only.
+
+A closure that returns before it reads a signal never runs again. Read what
+should wake it first.
+
+"Queries overflow the depth limit" means a `view!` has grown too deep a type.
+Split it into components that end in `.into_any()`.
 
 ## Versions
 

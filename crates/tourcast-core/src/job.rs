@@ -46,27 +46,15 @@ impl Phase {
         matches!(self, Self::Complete | Self::Failed)
     }
 
-    /// Rough fraction complete. Capture dominates wall-clock, so it owns most
-    /// of the bar.
-    pub fn progress(self) -> f32 {
-        match self {
-            Self::Queued => 0.0,
-            Self::Capturing => 0.10,
-            Self::RenderingCard => 0.75,
-            Self::Assembling => 0.85,
-            Self::Complete | Self::Failed => 1.0,
-        }
-    }
-
     /// Text for the UI.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Queued => "Queued",
-            Self::Capturing => "Capturing walkthrough",
-            Self::RenderingCard => "Rendering card",
-            Self::Assembling => "Assembling cut",
-            Self::Complete => "Complete",
-            Self::Failed => "Failed",
+            Self::Queued => "Waiting to start",
+            Self::Capturing => "Recording the walkthrough",
+            Self::RenderingCard => "Making the end card",
+            Self::Assembling => "Putting the video together",
+            Self::Complete => "Your video is ready",
+            Self::Failed => "The video wasn’t made",
         }
     }
 }

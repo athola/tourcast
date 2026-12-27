@@ -1,6 +1,8 @@
 #import "lib/brand.typ": *
 
 #let d = listing()
+// The web form lets some of these be blank.
+#let dotted(..parts) = parts.pos().filter(p => p != "").join(" · ")
 
 #set page(
   width: px(frame-width()),
@@ -30,11 +32,11 @@
 
   #text(size: 40pt, weight: "bold")[#d.agent.name]
   #v(-0.4em)
-  #text(size: 26pt, fill: paper)[#d.agent.title · #d.agent.company]
+  #text(size: 26pt, fill: paper)[#dotted(d.agent.title, d.agent.company)]
   #v(0.2em)
   #text(size: 24pt, fill: muted)[
     #d.agent.phone \
-    #lower(d.agent.email) \
-    #d.agent.address · #d.agent.website
+    #if d.agent.email != "" [#lower(d.agent.email) \ ]
+    #dotted(d.agent.address, d.agent.website)
   ]
 ]

@@ -1,78 +1,694 @@
-:root {
-  --ink: #2c2c2a;
-  --paper: #fdfcf8;
-  --accent: #d85a30;
-  --muted: #6f6d66;
-  --rule: #d9d6cc;
-  color-scheme: light;
+/* The look comes from a home in transit: the "wide load" sign, the road, an
+   overcast sky. Rules for extending it: .claude/skills/tourcast-ui/SKILL.md */
+
+@font-face {
+  font-family: Overpass;
+  src: url("/overpass.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
 }
 
-* { box-sizing: border-box; }
+:root {
+  --sign: #ffc91f;
+  --black: #000;
+  --overcast: #e9eef0;
+  --white: #fff;
+  --slate: #465158;
+  --line: #7c888e;
+  --flag: #b3261e;
+
+  --sky: #b9d3df;
+  --verge: #7f9166;
+  --asphalt: #3d4347;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  color: var(--black);
+  background: var(--overcast);
+  font: 400 1.0625rem/1.5 Overpass, "Helvetica Neue", Arial, sans-serif;
+  accent-color: var(--black);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p,
+fieldset,
+ol {
+  margin: 0;
+  padding: 0;
+}
 
 body {
-  margin: 0;
-  background: var(--paper);
-  color: var(--ink);
-  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  overflow-x: hidden;
 }
 
-.shell { max-width: 40rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
-
-h1 { margin: 0 0 .25rem; font-size: 2rem; letter-spacing: -.02em; }
-.lede { margin: 0 0 2rem; color: var(--muted); }
-
-label { display: block; margin: .9rem 0 .35rem; font-weight: 600; font-size: .9rem; }
-
-input[type="text"], select {
-  width: 100%;
-  padding: .6rem .7rem;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: #fff;
-  color: inherit;
-  font: inherit;
-}
-
-input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-
-fieldset { margin: 1.75rem 0; padding: 1rem 1.1rem 1.3rem; border: 1px solid var(--rule); border-radius: 8px; }
-legend { padding: 0 .4rem; font-weight: 700; font-size: .9rem; }
-
-.note { margin: .2rem 0 .9rem; color: var(--muted); font-size: .85rem; }
-
-/* Two columns keep the submit button in reach. */
-.listing-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; margin-top: .5rem; }
-@media (max-width: 34rem) { .listing-fields { grid-template-columns: 1fr; } }
-
-button {
-  margin-top: 1.5rem;
-  padding: .65rem 1.3rem;
+fieldset {
+  min-width: 0;
   border: 0;
-  border-radius: 6px;
-  background: var(--accent);
-  color: #fff;
+}
+
+button,
+input {
   font: inherit;
+  color: inherit;
+}
+
+::selection {
+  color: var(--sign);
+  background: var(--black);
+}
+
+:focus-visible {
+  outline: 3px solid var(--black);
+  outline-offset: 3px;
+}
+
+h1:focus {
+  outline: none;
+}
+
+/* Page: the sign across the top, the frame beside its settings. */
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2.75rem;
+  max-width: 78rem;
+  margin: 0 auto;
+  padding: 1rem 1rem 4rem;
+}
+
+.banner {
+  padding: 1.5rem 1.25rem 1.25rem;
+  border: 0.3rem solid var(--black);
+  border-radius: 1.1rem;
+  background: var(--sign);
+  /* The yellow margin outside a road sign's black border. */
+  box-shadow: 0 0 0 0.4rem var(--sign);
+  margin: 0.4rem;
+}
+
+.wordmark {
+  font-weight: 700;
+  line-height: 1;
+}
+
+h1 {
+  margin: 0.75rem 0 1.25rem;
+  font-size: clamp(1.9rem, 1rem + 4vw, 3.75rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.banner label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-weight: 700;
+}
+
+.link {
+  width: 100%;
+  padding: 0.8rem 1rem 0.65rem;
+  border: 2px solid var(--black);
+  border-radius: 0.5rem;
+  background: var(--white);
+  font-size: 1.25rem;
+}
+
+.link-help {
+  margin-top: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+[aria-invalid="true"] ~ .link-help {
+  font-weight: 700;
+}
+
+.hint {
+  color: var(--slate);
+  font-weight: 400;
+}
+
+/* Settings */
+
+.settings {
+  display: grid;
+  align-content: start;
+  gap: 2.75rem;
+  min-width: 0;
+}
+
+/* The form's questions sit in the page grid, so the frame can follow the shape
+   question on a phone and stand beside all of them on a desk. */
+form.settings {
+  display: contents;
+}
+
+.settings > p {
+  max-width: 36em;
+}
+
+.settings > fieldset > legend,
+.settings h2 {
+  margin-bottom: 0.75rem;
+  padding: 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.settings > fieldset > .hint {
+  max-width: 34em;
+  margin-bottom: 0.75rem;
+}
+
+.settings h2 {
+  margin-bottom: -2rem;
+}
+
+.shapes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.shape {
+  position: relative;
+  display: grid;
+  grid-template-rows: 4rem auto 1fr;
+  justify-items: center;
+  gap: 0.1rem;
+  padding: 1rem 0.5rem 0.75rem;
+  border: 2px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--white);
+  text-align: center;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.shape input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.shape .hint {
+  font-size: 0.9375rem;
+}
+
+.shape:has(:checked) {
+  border-color: var(--black);
+  background: var(--sign);
+}
+
+.shape:has(:checked) .hint {
+  color: var(--black);
+}
+
+.shape:has(:focus-visible) {
+  outline: 3px solid var(--black);
+  outline-offset: 3px;
+}
+
+.shape-icon {
+  width: auto;
+  height: 3.2rem;
+  border: 3px solid var(--black);
+  border-radius: 0.2rem;
+  align-self: center;
+}
+
+.vertical {
+  --frame-width: 1080;
+  --ratio: 0.5625;
+  aspect-ratio: 9 / 16;
+}
+
+.landscape {
+  --frame-width: 1920;
+  --ratio: 1.77778;
+  aspect-ratio: 16 / 9;
+}
+
+.square {
+  --frame-width: 1080;
+  --ratio: 1;
+  aspect-ratio: 1;
+}
+
+.shape-icon.landscape {
+  height: 1.9rem;
+}
+
+.shape-icon.square {
+  height: 2.5rem;
+}
+
+.choice {
+  font-weight: 700;
+}
+
+.option {
+  display: grid;
+  grid-template-columns: 1.4rem 1fr;
+  column-gap: 0.75rem;
+  padding: 0.6rem 0;
+  cursor: pointer;
+}
+
+.option input {
+  grid-row: span 2;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin: 0;
+}
+
+.option .hint {
+  grid-column: 2;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 1rem;
+  margin: 0.75rem 0 1.5rem;
+}
+
+.fields legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  font-size: 1.1875rem;
+  font-weight: 700;
+}
+
+.fields legend ~ .field:last-child,
+.trio {
+  grid-column: 1 / -1;
+}
+
+.trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.field {
+  display: grid;
+  align-content: end;
+  gap: 0.25rem;
+  font-weight: 700;
+}
+
+.field input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.65rem 0.75rem 0.5rem;
+  border: 2px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--white);
+  font-weight: 400;
+}
+
+.field input:focus {
+  border-color: var(--black);
+}
+
+.caution {
+  max-width: 34em;
+  margin-top: 0.75rem;
+  padding: 0.9rem 1rem 0.75rem;
+  border: 2px solid var(--black);
+  border-radius: 0.5rem;
+  background: var(--sign);
+}
+
+.revealed {
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
+}
+
+@starting-style {
+  .revealed {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+}
+
+/* Buttons. The one that makes or gives you the video is a sign too. */
+
+.sign,
+.plain {
+  display: inline-block;
+  padding: 0.85rem 1.5rem 0.7rem;
+  border: 3px solid var(--black);
+  border-radius: 0.6rem;
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  color: var(--black);
+  cursor: pointer;
+  transition: transform 140ms var(--ease-out);
+}
+
+.sign {
+  background: var(--sign);
+}
+
+.plain {
+  background: transparent;
+}
+
+.sign:active,
+.plain:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sign:hover,
+  .plain:hover,
+  .scene-note button:hover {
+    color: var(--sign);
+    background: var(--black);
+  }
+
+  .shape:hover,
+  .field input:hover {
+    border-color: var(--black);
+  }
+}
+
+.sign[aria-disabled="true"] {
+  color: var(--black);
+  background: var(--white);
+  cursor: progress;
+}
+
+.submit .sign {
+  width: 100%;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.error {
+  color: var(--flag);
+  font-weight: 700;
+}
+
+.error:empty {
+  display: none;
+}
+
+.submit .error {
+  margin-top: 0.75rem;
+}
+
+.failure {
+  max-height: 20rem;
+  margin: 0;
+  padding: 1rem;
+  overflow: auto;
+  border-radius: 0.5rem;
+  background: var(--white);
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Progress */
+
+.steps {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+}
+
+.steps li {
+  padding: 0.7rem 1rem 0.55rem;
+  border: 2px solid transparent;
+  border-radius: 0.5rem;
+  font-size: 1.25rem;
+}
+
+.steps .now {
+  border-color: var(--black);
+  background: var(--sign);
+  font-weight: 800;
+}
+
+.steps .next {
+  color: var(--slate);
+}
+
+/* Stage: the frame, and the parts of the cut beneath it. */
+
+.stage {
+  min-width: 0;
+}
+
+.frame-room {
+  display: grid;
+  place-items: center;
+  --room: min(60vh, 28rem);
+}
+
+.frame {
+  position: relative;
+  width: min(100%, var(--room) * var(--ratio));
+  overflow: hidden;
+  border-radius: 0.35rem;
+  background: var(--black);
+  container-type: size;
+}
+
+.frame > iframe,
+.frame > video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(var(--sky) 58%, var(--verge) 58%);
+}
+
+.road {
+  position: absolute;
+  inset: 66% 0 14%;
+  overflow: hidden;
+  background: var(--asphalt);
+}
+
+.lane {
+  position: absolute;
+  top: 60%;
+  left: -8rem;
+  right: 0;
+  height: max(3px, 5%);
+  background: repeating-linear-gradient(90deg, var(--sign) 0 4rem, transparent 4rem 8rem);
+}
+
+.frame:has(.scene) {
+  background: var(--sky);
+}
+
+/* The hitch is on the left, so the road runs to the right. */
+.moving .lane {
+  animation: drive 1.1s linear infinite;
+}
+
+@keyframes drive {
+  to {
+    transform: translateX(8rem);
+  }
+}
+
+.home {
+  position: absolute;
+  bottom: 24%;
+  left: 3%;
+  width: 94%;
+  overflow: visible;
+}
+
+.landscape .home {
+  left: 20%;
+  width: 60%;
+}
+
+.steel { fill: var(--black); }
+.roof { fill: #59646a; }
+.wall { fill: #f3f5f4; }
+.seam { stroke: #cdd5d8; stroke-width: 1; }
+.trim { fill: var(--white); stroke: #59646a; stroke-width: 1.5; }
+.glass { fill: #54727f; }
+.door { fill: #345478; }
+.load { fill: var(--sign); stroke: var(--black); stroke-width: 1.5; }
+.load-text { font: 800 13px Overpass, Arial, sans-serif; text-anchor: middle; }
+.flag { fill: var(--flag); stroke: var(--black); stroke-width: 1; }
+.wheels { fill: var(--black); stroke: #8b979d; stroke-width: 3; }
+
+.scene-note {
+  position: absolute;
+  inset: 12% 8% auto;
+  text-align: center;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.scene-note button {
+  padding: 0.6rem 0.9rem 0.45rem;
+  border: 2px solid var(--black);
+  border-radius: 0.5rem;
+  background: var(--white);
   font-weight: 700;
   cursor: pointer;
 }
-button:disabled { opacity: .5; cursor: not-allowed; }
 
-.linkish {
-  margin: 0;
-  padding: 0;
-  background: none;
-  color: var(--accent);
-  font-weight: 600;
-  text-decoration: underline;
+/* Same size, place and colour as the drawtext filter in tourcast-video. */
+.watermark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: calc(12 * 100cqw / var(--frame-width));
+  transform: translate(-50%, -50%);
+  color: rgb(255 255 255 / 0.55);
+  background: rgb(0 0 0 / 0.25);
+  font: 3.5714cqw/1.1 "DejaVu Sans", Verdana, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
-.ok { color: #2f6f4f; }
-.err { color: #b3261e; }
+.timeline {
+  display: flex;
+  gap: 0.25rem;
+  margin-top: 1rem;
+}
 
-.progress { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
-.job-id { color: var(--muted); font-size: .85rem; }
-.phase-label { font-weight: 700; }
-progress { width: 100%; height: .5rem; }
-.phase.failed .phase-label { color: #b3261e; }
-.phase.complete .phase-label { color: #2f6f4f; }
-code { background: #f1efe8; padding: .1rem .3rem; border-radius: 4px; font-size: .9em; }
+.length {
+  margin-top: 0.75rem;
+  text-align: center;
+}
+
+.part {
+  flex: 1;
+  min-width: 0;
+  padding: 0.6rem 0.75rem 0.45rem;
+  border: 2px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--white);
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+
+.part.walkthrough {
+  flex: 2;
+}
+
+.part span {
+  display: block;
+  color: var(--slate);
+  font-weight: 400;
+}
+
+.part[aria-pressed="true"] {
+  border-color: var(--black);
+  background: var(--black);
+  color: var(--white);
+}
+
+.part[aria-pressed="true"] span {
+  color: var(--white);
+}
+
+/* The end card. One --u is one pixel of the real frame, so these are the sizes
+   in typst/endcard.typ, converted from points at 96 ppi. */
+.end-card {
+  --u: calc(100cqw / var(--frame-width));
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: calc(8cqh - 34 * var(--u)) 8cqw calc(8cqh - 14 * var(--u));
+  border-top: calc(19 * var(--u)) solid #a85040;
+  background: #16243a;
+  color: #fff;
+  font-family: "DejaVu Sans", Verdana, sans-serif;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.ec-name { font-size: calc(104 * var(--u)); font-weight: 700; line-height: 1.12; }
+.ec-facts { margin-top: calc(90 * var(--u)); font-size: calc(45 * var(--u)); color: #f0ece4; }
+.ec-builder { margin-top: calc(44 * var(--u)); font-size: calc(32 * var(--u)); color: #6e7c8c; }
+.ec-contact { margin-top: auto; padding-top: calc(66 * var(--u)); border-top: calc(1.4 * var(--u)) solid #d5d0c4; }
+.ec-agent { font-size: calc(53 * var(--u)); font-weight: 700; }
+.ec-company { margin: calc(38 * var(--u)) 0 calc(26 * var(--u)); font-size: calc(35 * var(--u)); color: #f0ece4; }
+.ec-reach { font-size: calc(32 * var(--u)); color: #6e7c8c; line-height: 1.38; }
+.end-card .prompt { color: #fff; opacity: 0.6; font-weight: 400; }
+
+@media (min-width: 60rem) {
+  .page {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: repeat(4, auto) 1fr;
+    gap: 2.75rem 4rem;
+    padding: 1.5rem 2rem 5rem;
+  }
+
+  .banner {
+    grid-column: 1 / -1;
+    padding: 2rem 2.25rem 1.6rem;
+  }
+
+  .settings,
+  .settings > * {
+    grid-column: 2;
+  }
+
+  section.settings > * {
+    grid-column: 1;
+  }
+
+  .page .stage {
+    grid-area: 2 / 1 / span 4;
+    position: sticky;
+    top: 1.5rem;
+    align-self: start;
+  }
+
+  .frame-room {
+    --room: min(100vh - 9rem, 40rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moving .lane {
+    animation: none;
+  }
+
+  .revealed,
+  .sign,
+  .plain {
+    transition: opacity 200ms var(--ease-out);
+  }
+}
