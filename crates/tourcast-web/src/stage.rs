@@ -23,36 +23,62 @@ pub fn Frame(#[prop(into)] aspect: Signal<Aspect>, children: Children) -> impl I
     }
 }
 
-/// Stands in for footage: a home on its way, since nobody has seen the tour yet.
-/// The road moves while a job is running.
+/// Stands in for footage: rooms seen through each other's doorways, since nobody
+/// has seen the tour yet. The camera walks on while a job is running.
 #[component]
 pub fn Scene(#[prop(into)] moving: Signal<bool>) -> impl IntoView {
-    view! {
-        <div class="scene" class:moving=moving aria-hidden="true">
-            <div class="road">
-                <div class="lane"></div>
-            </div>
-            <svg class="home" viewBox="0 0 400 128">
-                <path class="steel" d="M22 98h40v7H22zM62 98h306v8H62z" />
-                <path class="roof" d="M52 32 72 12h284l20 20z" />
-                <path class="wall" d="M62 32h304v66H62z" />
-                <path class="seam" d="M62 43h304M62 54h304M62 65h304M62 76h304M62 87h304" />
-                <path class="trim" d="M82 44h38v28H82zM262 44h38v28h-38zM318 44h30v28h-30z" />
-                <path class="glass" d="M86 48h30v20H86zM266 48h30v20h-30zM322 48h22v20h-22z" />
-                <path class="door" d="M216 42h28v56h-28z" />
-                <path class="load" d="M80 77h118v17H80z" />
-                <text class="load-text" x="139" y="90" textLength="104">
-                    "WIDE LOAD"
-                </text>
-                <path class="flag" d="M54 32v-20l-14 6 14 6M374 32v-20l14 6-14 6" />
-                <g class="wheels">
-                    <circle cx="254" cy="111" r="12" />
-                    <circle cx="282" cy="111" r="12" />
-                    <circle cx="310" cy="111" r="12" />
-                    <circle cx="338" cy="111" r="12" />
+    // Each room is the last one drawn smaller, about the point they all shrink
+    // towards. The doorway is 34% of the room and its sill is on the floor line,
+    // so scaling by two rooms lands exactly on the first frame again.
+    let rooms = (0..6)
+        .map(|depth| {
+            let scale = 0.34_f64.powi(depth);
+            view! {
+                <g
+                    class=if depth % 2 == 0 { "room pink" } else { "room mint" }
+                    transform=format!(
+                        "translate(50 54.545) scale({scale:.6}) translate(-50 -54.545)",
+                    )
+                >
+                    <path class="ceiling" d="M0 0H100L78 22H22z" />
+                    <path class="side" d="M0 0 22 22V70L0 100zM100 0 78 22V70L100 100z" />
+                    <path class="floor" d="M0 100H100L78 70H22z" />
+                    <path class="back" d="M22 22H78V70H22z" />
+                    <path class="glass" d="M6.6 27.7 15.4 31.3V50.4L6.6 53z" />
+                    <path class="leaf" d="M92.3 32.2 85.7 34.2V80.5L92.3 89.5z" />
+                    <ellipse class="sweep" cx="50" cy="86" rx="9" ry="2.6" />
                 </g>
-            </svg>
-        </div>
+            }
+        })
+        .collect_view();
+    view! {
+        <svg
+            class="scene"
+            class:moving=moving
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+        >
+            <g class="walk">{rooms}</g>
+        </svg>
+    }
+}
+
+/// Seconds the camera spends in each part of its route, split at the moves
+/// forward. Follows `CameraPath::unverified_default` in `tourcast-capture`.
+/// The rooms have no names because nobody knows which rooms they are.
+const STOPS: [f32; 7] = [9.6, 3.2, 5.2, 6.8, 3.2, 4.5, 7.4];
+
+/// The walkthrough as a floor plan, each room as wide as its time on screen.
+#[component]
+pub fn Rooms() -> impl IntoView {
+    view! {
+        <span class="rooms" aria-hidden="true">
+            {STOPS
+                .map(|seconds| view! { <span style=format!("flex-grow:{seconds}")></span> })
+                .collect_view()}
+            <span class="camera"></span>
+        </span>
     }
 }
 

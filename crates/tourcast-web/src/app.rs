@@ -14,11 +14,18 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
             <head>
                 <meta charset="utf-8" />
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
-                <meta name="theme-color" content="#ffc91f" />
+                <meta name="theme-color" content="#f7c1c9" />
                 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
                 <link
                     rel="preload"
-                    href="/overpass.woff2"
+                    href="/anybody.woff2"
+                    r#as="font"
+                    type="font/woff2"
+                    crossorigin="anonymous"
+                />
+                <link
+                    rel="preload"
+                    href="/archivo.woff2"
                     r#as="font"
                     type="font/woff2"
                     crossorigin="anonymous"
