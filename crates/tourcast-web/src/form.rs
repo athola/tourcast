@@ -243,8 +243,9 @@ fn Rights(form: FormState, show_card: RwSignal<bool>) -> impl IntoView {
         ..
     } = form;
     view! {
-        <fieldset>
+        <fieldset class="rights">
             <legend>"Are you allowed to publish it?"</legend>
+            <RightsInfo />
             <p class="hint">
                 "Anyone can view a public tour. Publishing video of it needs the owner\u{2019}s permission."
             </p>
@@ -293,6 +294,87 @@ fn Rights(form: FormState, show_card: RwSignal<bool>) -> impl IntoView {
                 </p>
             </Show>
         </fieldset>
+    }
+    .into_any()
+}
+
+/// What each answer means, for someone unsure which to pick. Opened by a press
+/// rather than by hovering, so it works by touch and keyboard too.
+#[component]
+fn RightsInfo() -> impl IntoView {
+    let open = RwSignal::new(false);
+    let button = NodeRef::<html::Button>::new();
+    let panel = NodeRef::<html::Div>::new();
+
+    // Focus lets a screen reader read it, and scrolls it clear of the dock.
+    Effect::new(move |_| {
+        if let Some(panel) = panel.get() {
+            let _ = panel.focus();
+        }
+    });
+    Effect::new(move |_| {
+        let click = window_event_listener(leptos::ev::click, move |ev| {
+            let target = event_target::<web_sys::Node>(&ev);
+            let inside = button
+                .get_untracked()
+                .is_some_and(|b| b.contains(Some(&target)))
+                || panel
+                    .get_untracked()
+                    .is_some_and(|p| p.contains(Some(&target)));
+            if !inside {
+                open.set(false);
+            }
+        });
+        let key = window_event_listener(leptos::ev::keydown, move |ev| {
+            if ev.key() == "Escape" && open.get_untracked() {
+                open.set(false);
+                if let Some(button) = button.get_untracked() {
+                    let _ = button.focus();
+                }
+            }
+        });
+        on_cleanup(move || {
+            click.remove();
+            key.remove();
+        });
+    });
+
+    view! {
+        <button
+            type="button"
+            class="info"
+            aria-label="About permission to publish"
+            aria-expanded=move || open.get().to_string()
+            aria-controls="rights-info"
+            node_ref=button
+            on:click=move |_| open.update(|open| *open = !*open)
+        >
+            <span aria-hidden="true">"i"</span>
+        </button>
+        <Show when=move || open.get()>
+            <div
+                id="rights-info"
+                class="info-panel revealed"
+                role="group"
+                aria-label="About permission to publish"
+                tabindex="-1"
+                node_ref=panel
+            >
+                <p>
+                    <strong>"Not sure? Choose preview. "</strong>
+                    "You can make the video again later, without the watermark."
+                </p>
+                <p>
+                    <strong>"We own this space: "</strong>
+                    "your business owns the home in the tour. Having the link isn\u{2019}t enough."
+                </p>
+                <p>
+                    <strong>"We have written permission: "</strong>
+                    "the owner agreed in a contract or an email. We\u{2019}ll ask for their name and the agreement."
+                </p>
+                <p>"Tourcast saves your answer but doesn\u{2019}t check it."</p>
+            </div>
+        </Show>
     }
     .into_any()
 }

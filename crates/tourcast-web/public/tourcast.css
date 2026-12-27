@@ -25,7 +25,7 @@
   font: 400 1.0625rem/1.5 Archivo, "Helvetica Neue", Arial, sans-serif;
   accent-color: var(--navy);
   /* Keeps a focused field clear of the dock. */
-  scroll-padding: 1.5rem 0 8rem;
+  scroll-padding: 1.5rem 0 9.5rem;
 }
 
 *,
@@ -189,6 +189,64 @@ form.settings {
 
 .settings > fieldset > .hint {
   margin-bottom: 0.5rem;
+}
+
+/* The legend floats so the info button can sit beside it. */
+.rights {
+  position: relative;
+}
+
+.rights > legend {
+  float: left;
+}
+
+.rights > .hint {
+  clear: both;
+}
+
+.info {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-left: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.info span {
+  width: 1.25rem;
+  border: 1.5px solid var(--navy);
+  border-radius: 50%;
+  color: var(--navy);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: calc(1.25rem - 3px);
+}
+
+.info[aria-expanded="true"] span {
+  color: var(--white);
+  background: var(--navy);
+}
+
+/* In the page on a phone, where there is no room to float. */
+.info-panel {
+  clear: both;
+  display: grid;
+  gap: 0.6rem;
+  max-width: 34rem;
+  padding: 1rem;
+  border: 1px solid var(--navy);
+  border-radius: var(--radius);
+  margin-bottom: 1rem;
+  background: var(--white);
+  font-size: 0.9375rem;
+}
+
+.info-panel:focus {
+  outline: none;
 }
 
 .shapes {
@@ -373,6 +431,11 @@ form.settings {
   .primary:hover {
     border-color: var(--ink);
     background: var(--ink);
+  }
+
+  .info:hover span {
+    color: var(--white);
+    background: var(--navy);
   }
 
   .secondary:hover {
@@ -635,6 +698,13 @@ form.settings {
     gap: 2.5rem 5rem;
     min-height: calc(100vh - 3.7rem);
     padding-top: 3rem;
+  }
+
+  .info-panel {
+    position: absolute;
+    top: 2.25rem;
+    z-index: 1;
+    margin: 0;
   }
 
   .page > *,
