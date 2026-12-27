@@ -1,15 +1,9 @@
 /**
- * Playwright sidecar. Reads a CaptureRequest as JSON on argv, drives the
- * Matterport Showcase, and prints a CaptureResult as JSON on the last line
- * of stdout.
- *
- * Must run headed. Matterport is WebGL and headless Chromium falls back to
- * SwiftShader, which renders at a few frames per second and produces
- * unusable footage.
+ * Playwright sidecar. Takes a CaptureRequest as JSON after `--request`, drives
+ * the Matterport Showcase, and prints a CaptureResult as JSON on the last line
+ * of stdout. The types mirror `crates/tourcast-capture`.
  */
 import { chromium, type Page } from "playwright";
-import { readdir } from "node:fs/promises";
-import { join } from "node:path";
 
 type Beat =
   | { kind: "hold"; seconds: number }
@@ -62,15 +56,7 @@ function parseRequest(argv: string[]): CaptureRequest {
   return JSON.parse(raw) as CaptureRequest;
 }
 
-/**
- * Refuse to run without a display.
- *
- * Checked before launching anything. Playwright will happily start on a
- * display-less host and Matterport will then render through SwiftShader, so
- * the failure is otherwise silent: a video file of the right length
- * containing unusable footage, discovered minutes later. Fail in
- * milliseconds instead.
- */
+/** Fail in milliseconds rather than record minutes of unusable footage. */
 function requireDisplay(): void {
   const display = process.env.DISPLAY ?? "";
   if (display.trim() === "" && process.platform === "linux") {
@@ -86,6 +72,8 @@ async function main(): Promise<void> {
   requireDisplay();
   const req = parseRequest(process.argv);
 
+  // Never headless: Matterport is WebGL, and headless Chromium falls back to
+  // SwiftShader. The file comes out the right length with nothing usable in it.
   const browser = await chromium.launch({
     headless: false,
     args: [
@@ -103,18 +91,15 @@ async function main(): Promise<void> {
     },
   });
 
-  // Playwright begins recording the moment the context exists, so this -- not
-  // the start of the camera path -- is frame zero of the video file.
-  // Everything between here and the first beat is page load and warmup: a
-  // loading screen and a static frame, roughly half a minute of it. Assembly
-  // needs to know how much to trim, and only this side can measure it.
+  // Recording starts with the context, so this is frame zero of the file.
   const recordingStarted = Date.now();
 
   const page = await context.newPage();
+  const video = page.video();
+  if (video === null) throw new Error("playwright is not recording this page");
   await page.goto(req.url, { waitUntil: "load" });
 
-  // No selector reliably signals "geometry and textures are resident", so
-  // a fixed warmup is more dependable than waiting on the DOM.
+  // No selector reliably signals that geometry and textures are resident.
   await sleep(req.warmup_seconds);
 
   await page.mouse.move(req.width / 2, req.height / 2);
@@ -131,12 +116,8 @@ async function main(): Promise<void> {
   await context.close();
   await browser.close();
 
-  const files = await readdir(req.out_dir);
-  const video = files.find((f) => f.endsWith(".webm"));
-  if (video === undefined) throw new Error("playwright produced no video file");
-
   const result: CaptureResult = {
-    video_path: join(req.out_dir, video),
+    video_path: await video.path(),
     duration_seconds: elapsed,
     beats_started_at_seconds: (started - recordingStarted) / 1000,
   };

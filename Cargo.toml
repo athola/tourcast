@@ -16,14 +16,6 @@ edition = "2024"
 rust-version = "1.98"
 license = "MIT"
 
-# Versions below were resolved against crates.io and are pinned; Cargo.lock is
-# committed and `make check` passes --locked.
-#
-# The four leptos crates MUST stay on the same minor. They release
-# independently so their patch numbers diverge, but a minor mismatch surfaces
-# as trait-resolution errors inside the `view!` macro that read as unrelated to
-# versioning. Exact pins make that unhittable by accident; move all four
-# together.
 [workspace.dependencies]
 anyhow = "1.0.104"
 thiserror = "2.0.20"
@@ -36,15 +28,12 @@ url = "2.5.8"
 clap = { version = "4.6.6", features = ["derive"] }
 uuid = { version = "1.26.0", features = ["v4"] }
 camino = { version = "1.2.1", features = ["serde1"] }
-# Defaults already carry rustls, charset, http2 and system-proxy; only json
-# is opt-in. The proxy support matters: this is the one crate that makes an
-# outbound request, and it has to honour HTTPS_PROXY.
 reqwest = { version = "0.13.5", features = ["json"] }
+# Keep the leptos crates on the same minor. A mismatch surfaces as unrelated
+# trait errors inside `view!`.
 leptos = "=0.8.20"
 leptos_axum = "=0.8.10"
-leptos_router = "=0.8.15"
 axum = "0.8.9"
-tower-http = { version = "0.7.1", features = ["fs", "trace"] }
 
 [profile.release]
 lto = "thin"

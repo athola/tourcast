@@ -1,12 +1,15 @@
 //! The ingest interface: paste a Matterport link, get social cuts.
 //!
-//! Reactive APIs here were checked against the versions this workspace
-//! resolves to (leptos 0.8.20, leptos_router 0.8.15), not recalled.
+//! Compiles for the browser and the server, so server-only imports sit inside
+//! the `#[server]` bodies.
 
+use std::time::Duration;
+
+use leptos::leptos_dom::helpers::{TimeoutHandle, set_timeout_with_handle};
 use leptos::prelude::*;
-// Job status types come from `tourcast-core`, not `tourcast-jobs`: the browser
-// renders status, and `tourcast-jobs` is server-only (tokio, filesystem).
 use tourcast_core::{JobStatus, Phase, parse_link};
+
+const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 /// The HTML document shell rendered on the server.
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -54,19 +57,14 @@ fn Ingest() -> impl IntoView {
     let (error, set_error) = signal(Option::<String>::None);
     let (submitting, set_submitting) = signal(false);
 
-    // Validation runs client-side against the same parser the CLI uses, so
-    // the user finds out a link is wrong before a job is queued.
+    // Checked in the browser with the server's own parser.
     let parsed = Memo::new(move |_| {
         let raw = link.get();
-        if raw.trim().is_empty() {
-            None
-        } else {
-            Some(
-                parse_link(&raw)
-                    .map(|id| id.to_string())
-                    .map_err(|e| e.to_string()),
-            )
-        }
+        (!raw.trim().is_empty()).then(|| {
+            parse_link(&raw)
+                .map(|id| id.to_string())
+                .map_err(|e| e.to_string())
+        })
     });
 
     let start = move |_| {
@@ -85,7 +83,6 @@ fn Ingest() -> impl IntoView {
         leptos::task::spawn_local(async move {
             match start_job(input).await {
                 Ok(id) => set_job_id.set(Some(id)),
-                // A server error here is a rejected submission, not a crash.
                 Err(e) => set_error.set(Some(e.to_string())),
             }
             set_submitting.set(false);
@@ -126,9 +123,7 @@ fn Ingest() -> impl IntoView {
             <fieldset class="listing">
                 <legend>"End card"</legend>
                 <p class="note">
-                    "Leave blank to produce the walkthrough with no end card.
-                     Filling this in adds the closing card with the listing and
-                     agent details."
+                    "Closing card with the listing and agent details. Leave blank for none."
                 </p>
                 <button
                     type="button"
@@ -187,11 +182,17 @@ fn Ingest() -> impl IntoView {
                 {move || if submitting.get() { "Queueing..." } else { "Build cuts" }}
             </button>
 
-            <Show when=move || error.get().is_some()>
-                <p class="err" role="alert">
-                    {move || error.get().unwrap_or_default()}
-                </p>
-            </Show>
+            {move || {
+                error
+                    .get()
+                    .map(|e| {
+                        view! {
+                            <p class="err" role="alert">
+                                {e}
+                            </p>
+                        }
+                    })
+            }}
 
             <Show when=move || job_id.get().is_some()>
                 <JobProgress job_id=Signal::derive(move || job_id.get().unwrap_or_default()) />
@@ -200,30 +201,23 @@ fn Ingest() -> impl IntoView {
     }
 }
 
-/// The listing fields, kept out of [`Ingest`] so that function stays readable.
-///
-/// Every field is text. Parsing happens on the server so there is one
-/// implementation of what counts as valid, rather than one here and another
-/// behind the server function.
 #[component]
 fn ListingFields(
     listing: ReadSignal<ListingInput>,
     set_listing: WriteSignal<ListingInput>,
 ) -> impl IntoView {
-    // Each input reads one field and writes it back through a setter, so the
-    // markup below stays one line per field instead of thirteen closures.
     macro_rules! field {
-        ($id:expr, $label:expr, $get:ident, $placeholder:expr) => {
+        ($name:ident, $label:expr, $placeholder:expr) => {
             view! {
-                <label for=$id>{$label}</label>
+                <label for=stringify!($name)>{$label}</label>
                 <input
-                    id=$id
+                    id=stringify!($name)
                     type="text"
                     placeholder=$placeholder
-                    prop:value=move || listing.get().$get.clone()
+                    prop:value=move || listing.get().$name
                     on:input:target=move |ev| {
                         let value = ev.target().value();
-                        set_listing.update(|l| l.$get = value);
+                        set_listing.update(|l| l.$name = value);
                     }
                 />
             }
@@ -232,72 +226,53 @@ fn ListingFields(
 
     view! {
         <div class="listing-fields">
-            {field!("model_name", "Property name", model_name, "KB-3251 Odessa")}
-            {field!("builder", "Builder (optional)", builder, "Kabco Builders")}
-            {field!("beds", "Beds", beds, "4")} {field!("baths", "Baths", baths, "3")}
-            {field!("square_feet", "Square feet", square_feet, "2340")}
-            {field!("dimensions", "Dimensions (optional)", dimensions, "32x82")}
-            {field!("agent_name", "Agent name", agent_name, "Jareth Guerra")}
-            {field!("agent_title", "Agent title", agent_title, "General manager")}
-            {field!("agent_company", "Company", agent_company, "Longview Home Center")}
-            {field!("agent_phone", "Phone", agent_phone, "(903) 212-1440")}
-            {field!("agent_email", "Email", agent_email, "name@example.com")}
-            {field!("agent_address", "Address", agent_address, "2403 S Eastman Rd, Longview, TX")}
-            {field!("agent_website", "Website", agent_website, "example.com")}
+            {field!(model_name, "Property name", "KB-3251 Odessa")}
+            {field!(builder, "Builder (optional)", "Kabco Builders")} {field!(beds, "Beds", "4")}
+            {field!(baths, "Baths", "3")} {field!(square_feet, "Square feet", "2340")}
+            {field!(dimensions, "Dimensions (optional)", "32x82")}
+            {field!(agent_name, "Agent name", "Jareth Guerra")}
+            {field!(agent_title, "Agent title", "General manager")}
+            {field!(agent_company, "Company", "Longview Home Center")}
+            {field!(agent_phone, "Phone", "(903) 212-1440")}
+            {field!(agent_email, "Email", "name@example.com")}
+            {field!(agent_address, "Address", "2403 S Eastman Rd, Longview, TX")}
+            {field!(agent_website, "Website", "example.com")}
         </div>
     }
 }
 
 /// Polls a job until it reaches a terminal phase.
-///
-/// Polling rather than streaming: a capture runs for minutes and may outlive
-/// the tab. Status lives on the server, so reconnecting is just another poll.
 #[component]
 fn JobProgress(job_id: Signal<String>) -> impl IntoView {
-    let (tick, set_tick) = signal(0_u32);
-    let (done, set_done) = signal(false);
+    let status = Resource::new(move || job_id.get(), job_progress);
 
-    // Effects do not run during SSR, so this timer is client-only.
-    Effect::new(move |_| {
-        if done.get_untracked() {
-            return;
+    // Each answer that is not final schedules the next poll. Effects do not run
+    // during SSR, so the timer is client-only.
+    Effect::new(move |pending: Option<Option<TimeoutHandle>>| {
+        if let Some(timer) = pending.flatten() {
+            timer.clear();
         }
-        leptos::leptos_dom::helpers::set_interval(
-            move || {
-                if !done.get_untracked() {
-                    set_tick.update(|t| *t = t.wrapping_add(1));
-                }
-            },
-            std::time::Duration::from_secs(2),
-        );
+        let answer = status.get()?;
+        if answer.is_ok_and(|s| s.phase.is_terminal()) {
+            return None;
+        }
+        set_timeout_with_handle(move || status.refetch(), POLL_INTERVAL).ok()
     });
-
-    let status = Resource::new(
-        move || (job_id.get(), tick.get()),
-        |(id, _)| async move { job_progress(id).await },
-    );
 
     view! {
         <section class="progress" aria-live="polite">
             <h2>"Job status"</h2>
-            <p class="job-id">"Job " <code>{move || job_id.get()}</code></p>
-            <Suspense fallback=move || {
+            <p class="job-id">"Job " <code>{job_id}</code></p>
+            <Transition fallback=|| {
                 view! { <p>"Checking..."</p> }
             }>
-                {move || {
-                    status
-                        .get()
-                        .map(|result| match result {
-                            Ok(status) => {
-                                if status.phase.is_terminal() {
-                                    set_done.set(true);
-                                }
-                                view! { <StatusView status=status /> }.into_any()
-                            }
-                            Err(e) => view! { <p class="err">{e.to_string()}</p> }.into_any(),
-                        })
-                }}
-            </Suspense>
+                {move || Suspend::new(async move {
+                    match status.await {
+                        Ok(status) => view! { <StatusView status=status /> }.into_any(),
+                        Err(e) => view! { <p class="err">{e.to_string()}</p> }.into_any(),
+                    }
+                })}
+            </Transition>
         </section>
     }
 }
@@ -316,22 +291,16 @@ fn StatusView(status: JobStatus) -> impl IntoView {
         <div class=class>
             <p class="phase-label">{status.phase.label()}</p>
             <progress max="100" value=percent.to_string()></progress>
-            <p class="detail">{status.detail.clone()}</p>
             {status
                 .output
-                .clone()
                 .map(|out| view! { <p class="ok">"Output: " <code>{out.to_string()}</code></p> })}
-            {status.error.clone().map(|err| view! { <p class="err">{err}</p> })}
+            {status.error.map(|err| view! { <p class="err">{err}</p> })}
         </div>
     }
 }
 
-/// Listing facts, as typed. Every field arrives as text and is parsed on the
-/// server, so a bad number comes back as a message beside the form rather than
-/// being silently coerced.
-///
-/// Optional as a whole: leave it blank and the job produces footage with no end
-/// card, which is the honest outcome when nobody has supplied the facts.
+/// Listing facts as typed. The server parses them, so there is one definition of
+/// what counts as valid.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ListingInput {
     pub model_name: String,
@@ -347,13 +316,6 @@ pub struct ListingInput {
     pub agent_email: String,
     pub agent_address: String,
     pub agent_website: String,
-}
-
-impl ListingInput {
-    /// Whether the operator entered anything at all.
-    pub fn is_blank(&self) -> bool {
-        *self == Self::default()
-    }
 }
 
 /// Everything the ingest form sends to the server.
@@ -373,20 +335,16 @@ pub struct StartJobInput {
     pub listing: ListingInput,
 }
 
-/// Kicks off a capture-render-assemble job.
-///
-/// Returns a job id immediately rather than blocking: a capture involves a
-/// real browser loading real geometry and takes minutes, which is far past
-/// any sensible request timeout. Poll [`job_progress`].
+#[cfg(feature = "ssr")]
+fn queue() -> Result<crate::server::Queue, ServerFnError> {
+    use_context().ok_or_else(|| ServerFnError::new("job queue is not configured"))
+}
+
+/// Queue a job and return its id. The work takes minutes; poll
+/// [`job_progress`].
 #[server(StartJob)]
 pub async fn start_job(input: StartJobInput) -> Result<String, ServerFnError> {
-    use crate::server::AppState;
-    // Server-only: `Attestation` is used solely in this body, and importing it
-    // at module scope leaves an unused import in the wasm build.
     use tourcast_core::{Aspect, Attestation};
-
-    let state = use_context::<AppState>()
-        .ok_or_else(|| ServerFnError::new("job queue is not configured"))?;
 
     let rights = match input.basis.as_str() {
         "owner" => Attestation::Owner {
@@ -403,8 +361,7 @@ pub async fn start_job(input: StartJobInput) -> Result<String, ServerFnError> {
                 reference: input.reference.trim().to_owned(),
             }
         }
-        // Anything unrecognised falls back to the restrictive basis, never
-        // the permissive one.
+        // Anything unrecognised gets the restrictive basis.
         _ => Attestation::PreviewOnly,
     };
 
@@ -414,10 +371,9 @@ pub async fn start_job(input: StartJobInput) -> Result<String, ServerFnError> {
         _ => Aspect::Vertical,
     };
 
-    let listing = build_listing(&input.listing, &input.link).map_err(ServerFnError::new)?;
+    let listing = build_listing(&input.listing).map_err(ServerFnError::new)?;
 
-    let id = state
-        .queue
+    let id = queue()?
         .submit(&input.link, aspect, listing, rights)
         .await
         .map_err(|e| ServerFnError::new(e.to_string()))?;
@@ -426,24 +382,18 @@ pub async fn start_job(input: StartJobInput) -> Result<String, ServerFnError> {
     Ok(id.to_string())
 }
 
-/// Turn typed listing text into a [`Listing`], or nothing if it was left blank.
-///
-/// Server-side because it is only needed inside `start_job`, and importing
-/// `Listing` at module scope would leave a dead import in the wasm build.
+/// Turn typed listing text into a listing, or nothing if it was left blank.
 #[cfg(feature = "ssr")]
-fn build_listing(
-    input: &ListingInput,
-    link: &str,
-) -> Result<Option<tourcast_core::Listing>, String> {
-    use tourcast_core::{Agent, Listing, ShowcaseOptions};
+fn build_listing(input: &ListingInput) -> Result<Option<tourcast_core::Listing>, String> {
+    use tourcast_core::{Agent, Listing};
 
-    if input.is_blank() {
+    if *input == ListingInput::default() {
         return Ok(None);
     }
 
-    // Partially filled is a mistake, not a shortcut: a card missing its
-    // square footage or its phone number is worse than no card.
-    let required = [
+    // Partially filled is a mistake: a card missing its phone number is worse
+    // than no card.
+    let missing: Vec<&str> = [
         ("property name", &input.model_name),
         ("beds", &input.beds),
         ("baths", &input.baths),
@@ -451,71 +401,51 @@ fn build_listing(
         ("agent name", &input.agent_name),
         ("company", &input.agent_company),
         ("phone", &input.agent_phone),
-    ];
-    let missing: Vec<&str> = required
-        .iter()
-        .filter(|(_, v)| v.trim().is_empty())
-        .map(|(label, _)| *label)
-        .collect();
+    ]
+    .iter()
+    .filter(|(_, value)| value.trim().is_empty())
+    .map(|(label, _)| *label)
+    .collect();
     if !missing.is_empty() {
         return Err(format!(
-            "the end card needs {}. Clear every listing field to build footage \
-             without a card instead.",
+            "the end card needs {}. Clear every listing field to build without a card.",
             missing.join(", ")
         ));
     }
 
-    let number = |label: &str, raw: &str| -> Result<f32, String> {
-        raw.trim()
-            .parse::<f32>()
-            .map_err(|_| format!("`{}` is not a number for {label}", raw.trim()))
-    };
-
-    let beds = number("beds", &input.beds)?;
-    let square_feet = number("square feet", &input.square_feet)?;
-    let optional = |v: &String| {
-        let v = v.trim();
-        (!v.is_empty()).then(|| v.to_owned())
-    };
-
-    let model_id = tourcast_core::parse_link(link).map_err(|e| e.to_string())?;
+    fn number<T: std::str::FromStr>(label: &str, raw: &str) -> Result<T, String> {
+        let raw = raw.trim();
+        raw.parse()
+            .map_err(|_| format!("`{raw}` is not a valid number of {label}"))
+    }
+    let text = |raw: &str| raw.trim().to_owned();
+    let optional = |raw: &str| Some(text(raw)).filter(|s| !s.is_empty());
 
     Ok(Some(Listing {
-        model_name: input.model_name.trim().to_owned(),
+        model_name: text(&input.model_name),
         builder: optional(&input.builder),
-        beds: beds as u8,
+        beds: number("beds", &input.beds)?,
         baths: number("baths", &input.baths)?,
-        square_feet: square_feet as u32,
+        square_feet: number("square feet", &input.square_feet)?,
         dimensions: optional(&input.dimensions),
         agent: Agent {
-            name: input.agent_name.trim().to_owned(),
-            title: input.agent_title.trim().to_owned(),
-            company: input.agent_company.trim().to_owned(),
-            phone: input.agent_phone.trim().to_owned(),
-            email: input.agent_email.trim().to_owned(),
-            address: input.agent_address.trim().to_owned(),
-            website: input.agent_website.trim().to_owned(),
+            name: text(&input.agent_name),
+            title: text(&input.agent_title),
+            company: text(&input.agent_company),
+            phone: text(&input.agent_phone),
+            email: text(&input.agent_email),
+            address: text(&input.agent_address),
+            website: text(&input.agent_website),
         },
-        tour_url: ShowcaseOptions::default().to_url(&model_id),
     }))
 }
 
-/// Current status of a job.
-///
-/// Named `job_progress` rather than `job_status` because `#[server]` generates
-/// a struct from the function name, and `JobStatus` would collide with the
-/// status type imported above.
+/// Current status of a job. Not called `job_status`: `#[server]` would generate
+/// a `JobStatus` struct that collides with the domain type.
 #[server(JobProgressQuery)]
 pub async fn job_progress(id: String) -> Result<JobStatus, ServerFnError> {
-    use crate::server::AppState;
-    use tourcast_jobs::JobId;
-
-    let state = use_context::<AppState>()
-        .ok_or_else(|| ServerFnError::new("job queue is not configured"))?;
-
-    state
-        .queue
-        .status(&JobId::new(id))
+    queue()?
+        .status(&tourcast_core::JobId::new(id))
         .await
         .map_err(|e| ServerFnError::new(e.to_string()))
 }

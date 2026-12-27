@@ -13,7 +13,6 @@ tourcast-render = { path = "../tourcast-render" }
 tourcast-video = { path = "../tourcast-video" }
 
 camino = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }

@@ -3,33 +3,22 @@
 #[cfg(feature = "ssr")]
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use camino::Utf8PathBuf;
-    use leptos::logging::log;
-    use leptos::prelude::get_configuration;
+    use tracing_subscriber::EnvFilter;
 
     tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,tourcast=debug".into()),
-        )
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
-    let configuration = get_configuration(None)?;
-    let addr = configuration.leptos_options.site_addr;
-    let leptos_options = configuration.leptos_options;
+    let options = leptos::prelude::get_configuration(None)?.leptos_options;
+    let addr = options.site_addr;
 
-    // Job records and capture working directories. Kept out of `out/` so
-    // `make clean` does not delete job history.
-    let data_dir: Utf8PathBuf = std::env::var("TOURCAST_DATA")
-        .unwrap_or_else(|_| "data".to_owned())
-        .into();
-
-    let router = tourcast_web::server::build_router(leptos_options, data_dir).await?;
+    // Not under `out/`, so `make clean` does not delete job history.
+    let data_dir = std::env::var("TOURCAST_DATA").unwrap_or_else(|_| "data".to_owned());
+    let router = tourcast_web::server::build_router(options, data_dir.into()).await?;
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
-    log!("tourcast listening on http://{addr}");
-    axum::serve(listener, router.into_make_service()).await?;
-
+    tracing::info!("listening on http://{addr}");
+    axum::serve(listener, router).await?;
     Ok(())
 }
 

@@ -46,16 +46,12 @@ fmt-check: ## Verify formatting without writing (CI)
 .PHONY: lint
 lint: lint-rust lint-ts ## Run all linters
 
-# --all-features is deliberately NOT used on tourcast-web: it would enable ssr
-# and hydrate together, which is the classic Leptos misconfiguration. The web
-# crate is linted under ssr explicitly.
+# tourcast-web is always checked one feature at a time: --all-features would
+# enable ssr and hydrate together.
 .PHONY: lint-rust
 lint-rust: ## Clippy across the workspace, warnings are errors
 	cargo clippy --locked --workspace --all-targets --exclude tourcast-web -- -D warnings
 	cargo clippy --locked -p tourcast-web --no-default-features --features ssr -- -D warnings
-	# The wasm build is linted too. `typecheck-wasm` is a plain `cargo check`,
-	# so without this a warning that only appears under `hydrate` -- an import
-	# used solely inside a `#[server]` body, say -- is gated by nothing.
 	cargo clippy --locked -p tourcast-core --target $(WASM_TARGET) -- -D warnings
 	cargo clippy --locked -p tourcast-web --target $(WASM_TARGET) \
 		--no-default-features --features hydrate -- -D warnings
@@ -74,11 +70,8 @@ typecheck-rust: ## cargo check on the native targets
 	cargo check --locked --workspace --all-targets --exclude tourcast-web
 	cargo check --locked -p tourcast-web --no-default-features --features ssr
 
-# Typechecking twice is not redundant. Native and wasm disagree exactly when a
-# native-only crate leaks into shared code, and the native build will not warn
-# you. tourcast-core is checked here explicitly because it is the crate that
-# actually carries the wasm constraint -- checking only tourcast-web would let a
-# leak into core go unnoticed until the browser bundle broke.
+# Catches a native-only crate leaking into shared code, which the native build
+# cannot.
 .PHONY: typecheck-wasm
 typecheck-wasm: ## cargo check the shared crate and Leptos client against wasm32
 	cargo check --locked -p tourcast-core --target $(WASM_TARGET)
@@ -89,21 +82,13 @@ typecheck-wasm: ## cargo check the shared crate and Leptos client against wasm32
 typecheck-ts: ## tsc with no emit
 	cd $(CAPTURE_DIR) && npx tsc --noEmit
 
-# Templates read their listing from a JSON file handed in as `--input data=`,
-# so compiling without one fails on a missing dictionary key rather than on
-# anything about the template. The example listing exists for exactly this.
-# Dimensions are passed too: `endcard` and `lower-third` size their page from
-# them, and a missing value would silently fall back to the default rather
-# than exercising what tourcast-render actually sends.
-LISTING := assets/listing.example.json
-
 .PHONY: typecheck-typst
 typecheck-typst: ## Compile every Typst entrypoint to a throwaway dir
 	@mkdir -p $(OUT_DIR)/typecheck
 	@for f in $(TYPST_SRCS); do \
 		echo "  typst check $$f"; \
-		typst compile --root . \
-			--input data=$(LISTING) \
+		typst compile \
+			--input listing="$$(cat assets/listing.example.json)" \
 			--input width=1080 \
 			--input height=1920 \
 			"$$f" "$(OUT_DIR)/typecheck/$$(basename $$f .typ).pdf" || exit 1; \
@@ -112,7 +97,7 @@ typecheck-typst: ## Compile every Typst entrypoint to a throwaway dir
 # -------------------------------------------------------------------- tests --
 
 .PHONY: test
-test: ## Run the Rust test suite (never invokes capture; see capture-smoke)
+test: ## Run the Rust test suite
 	cargo test --locked --workspace --exclude tourcast-web
 
 # --------------------------------------------------------------------- dev --
@@ -133,29 +118,17 @@ build: ## Release build of the web client and CLI
 check: fmt-check lint typecheck test ## Everything CI runs, in CI order
 
 # ------------------------------------------------------------------- capture --
-# Needs a real display. Matterport is WebGL and headless Chromium falls back to
-# SwiftShader, so this can never be part of `check`.
 
-# The sidecar is TypeScript; node runs `dist/record.js`, so a checkout cannot
-# capture until this has run. `make tools` does it for you.
 .PHONY: sidecar-build
 sidecar-build: ## Compile the Playwright sidecar to capture/dist
 	cd $(CAPTURE_DIR) && npm run build
 
-# Exercises the half of the pipeline that does not need a GPU: a real typst
-# render, a synthesized clip, a real ffmpeg assembly, then probes the result.
-# Needs typst and ffmpeg, so it is not part of `check`; CI runs it separately.
 .PHONY: smoke
 smoke: ## Render + assemble against real typst and ffmpeg (no capture)
 	cargo test --locked -p tourcast-cli --test pipeline_smoke -- --ignored --nocapture
 
 .PHONY: capture-smoke
-capture-smoke: sidecar-build ## Real capture against the reference tour. Requires DISPLAY.
-	@if [ -z "$$DISPLAY" ]; then \
-		echo "capture-smoke needs a real display: Matterport is WebGL and headless"; \
-		echo "Chromium falls back to SwiftShader, producing unusable footage."; \
-		exit 1; \
-	fi
+capture-smoke: sidecar-build ## Real capture of the reference tour. Needs a display with a GPU; never in CI
 	cargo run --locked -p tourcast-cli -- capture \
 		"https://my.matterport.com/show/?m=TpHDzFKGCGi" --aspect vertical
 
