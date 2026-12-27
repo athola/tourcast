@@ -35,7 +35,7 @@ pub fn Scene(#[prop(into)] moving: Signal<bool>) -> impl IntoView {
             let scale = 0.34_f64.powi(depth);
             view! {
                 <g
-                    class=if depth % 2 == 0 { "room pink" } else { "room mint" }
+                    class=if depth % 2 == 0 { "room" } else { "room shaded" }
                     transform=format!(
                         "translate(50 54.545) scale({scale:.6}) translate(-50 -54.545)",
                     )
@@ -44,9 +44,6 @@ pub fn Scene(#[prop(into)] moving: Signal<bool>) -> impl IntoView {
                     <path class="side" d="M0 0 22 22V70L0 100zM100 0 78 22V70L100 100z" />
                     <path class="floor" d="M0 100H100L78 70H22z" />
                     <path class="back" d="M22 22H78V70H22z" />
-                    <path class="glass" d="M6.6 27.7 15.4 31.3V50.4L6.6 53z" />
-                    <path class="leaf" d="M92.3 32.2 85.7 34.2V80.5L92.3 89.5z" />
-                    <ellipse class="sweep" cx="50" cy="86" rx="9" ry="2.6" />
                 </g>
             }
         })
@@ -61,24 +58,6 @@ pub fn Scene(#[prop(into)] moving: Signal<bool>) -> impl IntoView {
         >
             <g class="walk">{rooms}</g>
         </svg>
-    }
-}
-
-/// Seconds the camera spends in each part of its route, split at the moves
-/// forward. Follows `CameraPath::unverified_default` in `tourcast-capture`.
-/// The rooms have no names because nobody knows which rooms they are.
-const STOPS: [f32; 7] = [9.6, 3.2, 5.2, 6.8, 3.2, 4.5, 7.4];
-
-/// The walkthrough as a floor plan, each room as wide as its time on screen.
-#[component]
-pub fn Rooms() -> impl IntoView {
-    view! {
-        <span class="rooms" aria-hidden="true">
-            {STOPS
-                .map(|seconds| view! { <span style=format!("flex-grow:{seconds}")></span> })
-                .collect_view()}
-            <span class="camera"></span>
-        </span>
     }
 }
 

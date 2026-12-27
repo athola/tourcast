@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use tourcast_core::{Aspect, IngestError, Job, ModelId, parse_link};
 
 use crate::api::{ListingInput, StartJobInput, message, start_job};
-use crate::stage::{EndCard, Frame, Rooms, Scene, Watermark, shape_class};
+use crate::stage::{EndCard, Frame, Scene, Watermark, shape_class};
 
 /// Everything typed so far.
 #[derive(Clone, Copy)]
@@ -98,7 +98,6 @@ pub fn CutForm(form: FormState, on_start: Callback<Job>) -> impl IntoView {
     let sending = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
     let show_card = RwSignal::new(false);
-    let card_box = NodeRef::<html::Input>::new();
 
     let submit = move |ev: SubmitEvent| {
         ev.prevent_default();
@@ -125,9 +124,8 @@ pub fn CutForm(form: FormState, on_start: Callback<Job>) -> impl IntoView {
     };
 
     view! {
-        <main class="page" data-shape=move || shape_class(aspect.get())>
-            <header class="entry">
-                <p class="wordmark">"Tourcast"</p>
+        <main class="page">
+            <div class="entry">
                 <h1>"Turn a home tour into a video"</h1>
                 <label for="link">"Matterport tour link"</label>
                 <input
@@ -157,7 +155,7 @@ pub fn CutForm(form: FormState, on_start: Callback<Job>) -> impl IntoView {
                         _ => "Paste the link from the tour\u{2019}s Share button.".to_owned(),
                     }}
                 </p>
-            </header>
+            </div>
 
             <form id="cut" class="settings" on:submit=submit>
                 <Shape aspect />
@@ -170,14 +168,27 @@ pub fn CutForm(form: FormState, on_start: Callback<Job>) -> impl IntoView {
                     show_card
                 />
                 <Rights form show_card />
-                <EndCardChoice form show_card card_box />
+                <EndCardChoice form show_card />
 
                 <div class="dock">
                     <p class="error" role="alert">
                         {error}
                     </p>
-                    <Timeline end_card show_card card_box />
-                    <button class="record" aria-disabled=move || sending.get().to_string()>
+                    <p class="summary">
+                        {move || {
+                            format!(
+                                "{} video, about {} seconds{}",
+                                match aspect.get() {
+                                    Aspect::Vertical => "Vertical",
+                                    Aspect::Landscape => "Landscape",
+                                    Aspect::Square => "Square",
+                                },
+                                if end_card.get() { 46 } else { 40 },
+                                if basis.get() == "preview" { ", with a watermark" } else { "" },
+                            )
+                        }}
+                    </p>
+                    <button class="primary" aria-disabled=move || sending.get().to_string()>
                         {move || if sending.get() { "Starting\u{2026}" } else { "Make the video" }}
                     </button>
                 </div>
@@ -287,11 +298,7 @@ fn Rights(form: FormState, show_card: RwSignal<bool>) -> impl IntoView {
 }
 
 #[component]
-fn EndCardChoice(
-    form: FormState,
-    show_card: RwSignal<bool>,
-    card_box: NodeRef<html::Input>,
-) -> impl IntoView {
+fn EndCardChoice(form: FormState, show_card: RwSignal<bool>) -> impl IntoView {
     let FormState {
         end_card, listing, ..
     } = form;
@@ -301,7 +308,6 @@ fn EndCardChoice(
             <label class="option">
                 <input
                     type="checkbox"
-                    node_ref=card_box
                     prop:checked=end_card
                     on:change:target=move |ev| {
                         end_card.set(ev.target().checked());
@@ -374,55 +380,26 @@ fn Preview(
                     <Watermark />
                 </Show>
             </Frame>
+            <Show when=move || end_card.get()>
+                <div class="parts" role="group" aria-label="Part of the video to show">
+                    <button
+                        type="button"
+                        aria-pressed=move || (!on_card.get()).to_string()
+                        on:click=move |_| show_card.set(false)
+                    >
+                        "Walkthrough"
+                    </button>
+                    <button
+                        type="button"
+                        aria-pressed=move || on_card.get().to_string()
+                        on:click=move |_| show_card.set(true)
+                    >
+                        "End card"
+                    </button>
+                </div>
+            </Show>
         </section>
     }
-}
-
-/// The video from end to end: which part the frame shows, and a gap where an end
-/// card could go.
-#[component]
-fn Timeline(
-    end_card: RwSignal<bool>,
-    show_card: RwSignal<bool>,
-    card_box: NodeRef<html::Input>,
-) -> impl IntoView {
-    let on_card = Memo::new(move |_| end_card.get() && show_card.get());
-    let open_card = move |_| {
-        show_card.set(true);
-        if !end_card.get_untracked() {
-            end_card.set(true);
-            // Its questions are further down the page.
-            if let Some(input) = card_box.get_untracked() {
-                let _ = input.focus();
-            }
-        }
-    };
-    view! {
-        <div class="timeline" role="group" aria-label="Part of the video to show">
-            <button
-                type="button"
-                class="part walkthrough"
-                aria-pressed=move || (!on_card.get()).to_string()
-                on:click=move |_| show_card.set(false)
-            >
-                <Rooms />
-                <span class="part-name">"Walkthrough, about 40 sec"</span>
-            </button>
-            <button
-                type="button"
-                class="part card"
-                class:missing=move || !end_card.get()
-                aria-pressed=move || on_card.get().to_string()
-                on:click=open_card
-            >
-                <span class="annex" aria-hidden="true"></span>
-                <span class="part-name">
-                    {move || if end_card.get() { "End card, 6 sec" } else { "Add end card" }}
-                </span>
-            </button>
-        </div>
-    }
-    .into_any()
 }
 
 /// One listing fact. `autocomplete` lets the browser remember the contact.

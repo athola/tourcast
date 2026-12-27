@@ -1,13 +1,5 @@
-/* The look comes from a run of rooms seen through their doorways. The house is
-   square and the camera is round. Rules: .claude/skills/tourcast-ui/SKILL.md */
-
-@font-face {
-  font-family: Anybody;
-  src: url("/anybody.woff2") format("woff2");
-  font-weight: 100 900;
-  font-stretch: 50% 150%;
-  font-display: swap;
-}
+/* Navy, brick and paper come from Longview Home Center's site, the same as
+   typst/lib/brand.typ. Rules: .claude/skills/tourcast-ui/SKILL.md */
 
 @font-face {
   font-family: Archivo;
@@ -17,22 +9,23 @@
 }
 
 :root {
-  --pink: #f7c1c9;
-  --mint: #b5dfcb;
-  --pine: #0d3b2e;
-  --moss: #2c5546;
+  --navy: #345478;
+  --brick: #a85040;
+  --paper: #f0ece4;
+  --ink: #16243a;
+  --slate: #55636f;
+  --line: #83909c;
   --white: #fff;
-  --camera: #c9211a;
 
-  --wall: 3px;
+  --radius: 0.375rem;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
-  color: var(--pine);
-  background: var(--pink);
+  color: var(--ink);
+  background: var(--white);
   font: 400 1.0625rem/1.5 Archivo, "Helvetica Neue", Arial, sans-serif;
-  accent-color: var(--pine);
+  accent-color: var(--navy);
   /* Keeps a focused field clear of the dock. */
-  scroll-padding: 1.5rem 0 11rem;
+  scroll-padding: 1.5rem 0 8rem;
 }
 
 *,
@@ -64,110 +57,100 @@ input {
 
 ::selection {
   color: var(--white);
-  background: var(--pine);
+  background: var(--navy);
 }
 
 :focus-visible {
-  outline: 3px solid var(--pine);
-  outline-offset: 3px;
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
 }
 
 h1:focus {
   outline: none;
 }
 
-/* Page: one column on a phone. On a desk the frame has a wall to itself, and
-   the dock runs under both. */
-
-.page {
-  --gutter: 1.25rem;
-  --tall: clamp(2.5rem, 15.5vw, 5.5rem);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-height: 100vh;
-}
-
-.entry,
-.settings {
-  padding: 0 var(--gutter);
-}
-
-.entry {
-  padding-top: 1.25rem;
-  padding-bottom: 1px;
-}
-
-.entry:has(+ .stage) {
-  padding-bottom: 1.5rem;
+.masthead {
+  padding: 1rem max(1.25rem, (100% - 72rem) / 2);
+  border-bottom: 3px solid var(--brick);
+  color: var(--white);
+  background: var(--navy);
 }
 
 .wordmark {
-  font: 800 1.125rem/1 Anybody, sans-serif;
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.2;
 }
 
-/* The headline takes the shape of the video. Its box does not change, so nothing
-   below it moves. */
+/* Page: one column on a phone, the frame beside its questions on a desk. */
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 2.5rem;
+  max-width: 74.5rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 0;
+}
+
 h1 {
-  --size: 1;
-  display: flex;
-  align-items: end;
-  height: calc(2.1 * var(--tall));
-  margin: 1.5rem 0 1.75rem;
-  font: 800 calc(var(--tall) * var(--size)) / 0.98 Anybody, sans-serif;
-  font-stretch: 56%;
-  word-spacing: 0.08em;
-  transition: font-stretch 420ms var(--ease-out), font-size 420ms var(--ease-out);
-}
-
-[data-shape="square"] h1 {
-  --size: 0.72;
-  font-stretch: 88%;
-}
-
-[data-shape="landscape"] h1 {
-  --size: 0.5;
-  font-stretch: 150%;
+  margin-bottom: 1.5rem;
+  font-size: clamp(2rem, 1.4rem + 2.6vw, 3.25rem);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.015em;
+  word-spacing: 0.06em;
+  text-wrap: balance;
 }
 
 .entry label {
   display: block;
   margin-bottom: 0.35rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .link,
 .field input {
   width: 100%;
   min-width: 0;
-  border: var(--wall) solid var(--pine);
-  border-radius: 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: var(--white);
 }
 
 .link {
-  padding: 0.85rem 1rem;
-  font-size: 1.25rem;
+  padding-block: 0.85rem;
+  font-size: 1.125rem;
 }
 
 .link::placeholder {
-  color: var(--moss);
+  color: var(--slate);
 }
 
 .link-help {
   margin-top: 0.5rem;
+  color: var(--slate);
   overflow-wrap: anywhere;
 }
 
-[aria-invalid="true"] ~ .link-help {
-  padding: 0.6rem 1rem;
-  margin-top: 0;
-  color: var(--white);
-  background: var(--pine);
+[aria-invalid="true"] {
+  border-color: var(--brick);
+}
+
+[aria-invalid="true"] ~ .link-help,
+.error {
+  color: var(--brick);
   font-weight: 600;
 }
 
+.error:empty {
+  display: none;
+}
+
 .hint {
-  color: var(--moss);
+  color: var(--slate);
   font-weight: 400;
 }
 
@@ -178,7 +161,7 @@ h1 {
   align-content: start;
   gap: 1.5rem;
   min-width: 0;
-  padding-block: 2rem 3rem;
+  padding-bottom: 4rem;
 }
 
 /* The form's questions sit in the page grid, so the frame can follow the shape
@@ -187,34 +170,17 @@ form.settings {
   display: contents;
 }
 
-form.settings > fieldset {
-  padding: 2.75rem var(--gutter) 0;
-}
-
-form.settings > .stage + fieldset {
-  padding-top: 2.5rem;
-}
-
-form.settings > fieldset:nth-last-child(2) {
-  padding-bottom: 3.5rem;
-}
-
 .settings p {
   max-width: 36em;
 }
 
 .settings > fieldset > legend,
 .settings h2 {
-  float: left;
-  width: 100%;
   margin-bottom: 0.75rem;
   padding: 0;
-  font: 800 1.625rem/1.1 Anybody, sans-serif;
-  font-stretch: 85%;
-}
-
-.settings > fieldset > legend + * {
-  clear: both;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
 .settings h2 {
@@ -222,22 +188,21 @@ form.settings > fieldset:nth-last-child(2) {
 }
 
 .settings > fieldset > .hint {
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.5rem;
 }
 
-/* Three doorways standing on one floor. */
 .shapes {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1.1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
 }
 
 .shape {
   position: relative;
   display: grid;
-  grid-template-rows: 7.5rem auto auto;
+  grid-template-rows: 4.6rem auto auto;
   align-content: start;
-  padding-right: 0.75rem;
-  line-height: 1.3;
+  line-height: 1.35;
   cursor: pointer;
 }
 
@@ -248,69 +213,32 @@ form.settings > fieldset:nth-last-child(2) {
   cursor: pointer;
 }
 
-.shape::before {
-  position: absolute;
-  top: calc(7.5rem - var(--wall));
-  right: 0;
-  left: 0;
-  height: var(--wall);
-  background: var(--pine);
-  content: "";
-}
-
 .shape-icon {
-  display: grid;
-  place-items: center;
   align-self: end;
-  height: 6.75rem;
-  border: var(--wall) solid var(--pine);
-  background: var(--mint);
+  height: 3.75rem;
+  margin-bottom: 0.6rem;
+  border: 2px solid var(--line);
+  border-radius: 0.2rem;
   transition: background-color 140ms var(--ease-out);
 }
 
 .shape-icon.landscape {
-  height: auto;
-  width: min(100%, 8.5rem);
+  height: 2.4rem;
 }
 
 .shape-icon.square {
-  height: 5rem;
-}
-
-.shape-icon::after {
-  width: 1.1rem;
-  height: 1.1rem;
-  border-radius: 50%;
-  background: var(--camera);
-  transform: scale(0);
-  transition: transform 200ms var(--ease-out);
-  content: "";
+  height: 3rem;
 }
 
 .shape:has(:checked) .shape-icon {
-  background: var(--white);
-}
-
-.shape:has(:checked) .shape-icon::after {
-  transform: none;
+  border-color: var(--navy);
+  background: var(--navy);
 }
 
 .shape:has(:focus-visible) {
-  outline: 3px solid var(--pine);
+  border-radius: var(--radius);
+  outline: 3px solid var(--navy);
   outline-offset: 6px;
-}
-
-.shape .choice {
-  margin-top: 0.6rem;
-  font: 800 1.125rem/1.2 Anybody, sans-serif;
-}
-
-.shape:has(.vertical) .choice {
-  font-stretch: 60%;
-}
-
-.shape:has(.landscape) .choice {
-  font-stretch: 125%;
 }
 
 .shape .hint {
@@ -336,22 +264,22 @@ form.settings > fieldset:nth-last-child(2) {
 }
 
 .choice {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .option {
   display: grid;
-  grid-template-columns: 1.5rem 1fr;
-  column-gap: 0.85rem;
-  padding: 0.6rem 0;
+  grid-template-columns: 1.25rem 1fr;
+  column-gap: 0.75rem;
+  padding: 0.5rem 0;
   cursor: pointer;
 }
 
 .option input {
   grid-row: span 2;
-  width: 1.5rem;
-  height: 1.5rem;
-  margin: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0.15rem 0 0;
 }
 
 .option .hint {
@@ -368,7 +296,6 @@ form.settings > fieldset:nth-last-child(2) {
 .fields legend {
   padding: 0;
   margin-bottom: 0.5rem;
-  font-size: 1.1875rem;
   font-weight: 700;
 }
 
@@ -380,102 +307,88 @@ form.settings > fieldset:nth-last-child(2) {
 .trio {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.6rem;
+  gap: 0.75rem;
 }
 
 .field {
   display: grid;
   align-content: end;
-  gap: 0.25rem;
+  gap: 0.3rem;
   font-weight: 600;
 }
 
 .field input {
-  padding: 0.6rem 0.75rem;
   font-weight: 400;
 }
 
 .caution {
   margin-top: 0.75rem;
   padding: 0.9rem 1rem;
-  border: var(--wall) solid var(--pine);
-  background: var(--white);
+  border-radius: var(--radius);
+  background: var(--paper);
 }
 
 .revealed {
-  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
+  transition: opacity 200ms var(--ease-out);
 }
 
 @starting-style {
   .revealed {
     opacity: 0;
-    transform: translateY(-0.5rem);
   }
 }
 
-/* Buttons. The one that makes or gives you the video belongs to the camera. */
+/* Buttons */
 
-.record,
-.plain {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.7rem;
-  min-height: 3.5rem;
-  padding: 0.6rem 1.75rem;
-  border: 0;
-  font: 800 1.1875rem/1.1 Anybody, sans-serif;
+.primary,
+.secondary {
+  display: inline-block;
+  padding: 0.8rem 1.5rem;
+  border: 2px solid var(--navy);
+  border-radius: var(--radius);
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
   text-decoration: none;
-  cursor: pointer;
-  transition: transform 140ms var(--ease-out);
-}
-
-.record {
-  border-radius: 99rem;
-  color: var(--white);
-  background: var(--camera);
   white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out);
 }
 
-button.record::before {
-  width: 0.9rem;
-  height: 0.9rem;
-  border-radius: 50%;
+.primary {
+  color: var(--white);
+  background: var(--navy);
+}
+
+.secondary {
+  color: var(--navy);
   background: var(--white);
-  content: "";
 }
 
-.plain {
-  border: var(--wall) solid var(--pine);
-  color: var(--pine);
-  background: transparent;
-}
-
-.record:active,
-.plain:active {
-  transform: scale(0.97);
+.primary:active {
+  background: var(--ink);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .record:hover {
-    background: #a31610;
+  .primary:hover {
+    border-color: var(--ink);
+    background: var(--ink);
   }
 
-  .plain:hover,
-  .scene-note button:hover {
-    color: var(--white);
-    background: var(--pine);
+  .secondary:hover {
+    background: var(--paper);
   }
 
   .shape:hover .shape-icon,
-  .part:is(button):hover .rooms,
-  .part:is(button):hover .annex {
-    background: var(--white);
+  .link:hover,
+  .field input:hover {
+    border-color: var(--navy);
   }
 }
 
-.record[aria-disabled="true"] {
-  background: var(--pine);
+.primary[aria-disabled="true"] {
+  border-color: var(--slate);
+  background: var(--slate);
   cursor: progress;
 }
 
@@ -485,24 +398,13 @@ button.record::before {
   gap: 0.75rem;
 }
 
-.error {
-  padding: 0.7rem 1rem;
-  color: var(--white);
-  background: var(--pine);
-  font-weight: 600;
-}
-
-.error:empty {
-  display: none;
-}
-
 .failure {
   max-height: 20rem;
   margin: 0;
   padding: 1rem;
   overflow: auto;
-  border: var(--wall) solid var(--pine);
-  background: var(--white);
+  border-radius: var(--radius);
+  background: var(--paper);
   font-size: 0.875rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -512,70 +414,59 @@ button.record::before {
 
 .steps {
   display: grid;
-  gap: 0.6rem;
+  gap: 0.75rem;
   list-style: none;
 }
 
 .steps li {
   display: grid;
-  grid-template-columns: 1.1rem 1fr;
+  grid-template-columns: 0.9rem 1fr;
   align-items: center;
-  gap: 0.85rem;
-  font-size: 1.25rem;
+  gap: 0.75rem;
+  font-size: 1.125rem;
 }
 
 .steps li::before {
-  width: 1.1rem;
-  height: 1.1rem;
-  border: var(--wall) solid var(--pine);
+  height: 0.9rem;
+  border: 2px solid var(--line);
   border-radius: 50%;
   content: "";
 }
 
+.steps :is(.done, .now)::before {
+  border-color: var(--navy);
+}
+
+.steps .now::before {
+  border-width: 0.3rem;
+}
+
 .steps .done::before {
-  background: var(--pine);
+  background: var(--navy);
 }
 
 .steps .now {
   font-weight: 700;
 }
 
-.steps .now::before {
-  border-color: var(--camera);
-  background: var(--camera);
-}
-
 .steps .next {
-  color: var(--moss);
+  color: var(--slate);
 }
 
-/* Stage: the wall the frame hangs on. */
+/* Stage: the frame, and which part of the video it shows. */
 
 .stage {
-  display: grid;
-  place-items: center;
   min-width: 0;
-  padding: 2rem var(--gutter);
-  background: var(--mint);
 }
 
-form .stage {
-  margin-top: 2.5rem;
-}
-
-/* No video at this address: nothing to hang. */
+/* No video at this address. */
 .stage:empty {
-  padding: 0;
-}
-
-.page:has(.stage:empty) {
-  align-content: start;
+  display: none;
 }
 
 .frame-room {
   display: grid;
   place-items: center;
-  width: 100%;
   --room: min(56vh, 28rem);
 }
 
@@ -583,8 +474,8 @@ form .stage {
   position: relative;
   width: min(100%, var(--room) * var(--ratio));
   overflow: hidden;
-  background: var(--pine);
-  outline: var(--wall) solid var(--pine);
+  border-radius: var(--radius);
+  background: var(--paper);
   container-type: size;
 }
 
@@ -603,45 +494,23 @@ form .stage {
   height: 100%;
 }
 
-.room path {
-  stroke: var(--pine);
-  stroke-width: 2;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.pink .ceiling, .mint .ceiling { fill: var(--white); }
-.pink .back { fill: var(--pink); }
-.pink .side { fill: #f0a7b2; }
-.pink .floor { fill: #2f7a5f; }
-.mint .back { fill: var(--mint); }
-.mint .side { fill: #93cdb3; }
-.mint .floor { fill: #e58b98; }
-.room .glass { fill: #dff1f6; }
-.room .leaf { fill: var(--white); }
-
-.sweep {
-  fill: none;
-  stroke: var(--white);
-  stroke-width: 4;
-  vector-effect: non-scaling-stroke;
-}
+.ceiling { fill: #f7f5f0; }
+.side { fill: #e6e0d4; }
+.floor { fill: #cfc6b6; }
+.back { fill: var(--paper); }
+.shaded .ceiling { fill: #eef1f4; }
+.shaded .side { fill: #d3dae2; }
+.shaded .floor { fill: #b3bfcc; }
+.shaded .back { fill: #e1e6ec; }
 
 /* One step per room. The curve is the start of an exponential, which is what a
    steady walk looks like, so the two steps join without a jolt. */
 .walk {
   transform-origin: 50px 54.545px;
-  animation: arrive 900ms var(--ease-out);
 }
 
 .moving .walk {
-  animation: walk 7s infinite;
-}
-
-@keyframes arrive {
-  from {
-    transform: scale(0.72);
-  }
+  animation: walk 10s infinite;
 }
 
 @keyframes walk {
@@ -662,18 +531,42 @@ form .stage {
 
 .scene-note {
   position: absolute;
-  inset: 9% 6% auto;
+  inset: 8% 6% auto;
   text-align: center;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.25;
 }
 
 .scene-note button {
-  padding: 0.6rem 0.9rem;
-  border: var(--wall) solid var(--pine);
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--navy);
+  border-radius: var(--radius);
+  color: var(--navy);
   background: var(--white);
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
+}
+
+.parts {
+  display: flex;
+  justify-content: center;
+  gap: 1.5rem;
+  margin-top: 0.75rem;
+}
+
+.parts button {
+  padding: 0.4rem 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--slate);
+  background: none;
+  cursor: pointer;
+}
+
+.parts [aria-pressed="true"] {
+  border-color: var(--navy);
+  color: var(--ink);
+  font-weight: 700;
 }
 
 /* Same size, place and colour as the drawtext filter in tourcast-video. */
@@ -690,146 +583,23 @@ form .stage {
   pointer-events: none;
 }
 
-/* Dock: the video from end to end as a floor plan, and the button that makes it.
-   Rooms are as wide as their time on screen. */
+/* Dock: what will be made, and the button that makes it. */
 
 .dock {
   position: sticky;
   bottom: 0;
   z-index: 1;
   display: grid;
-  gap: 0.75rem;
-  align-self: end;
-  padding: 0.75rem var(--gutter);
-  border-top: var(--wall) solid var(--pine);
-  background: var(--pink);
-}
-
-.timeline {
-  display: flex;
-  min-width: 0;
-}
-
-.part {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 0.3rem;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-}
-
-button.part {
-  cursor: pointer;
-}
-
-.part.walkthrough {
-  flex: 40;
-}
-
-.part.card {
-  flex: 6;
-  min-width: 7.25rem;
-}
-
-.part-name {
-  white-space: nowrap;
-  font-size: 0.9375rem;
-  line-height: 1.2;
-}
-
-.part[aria-pressed="true"] .part-name,
-.part.now .part-name {
-  font-weight: 700;
-}
-
-.rooms,
-.annex {
-  position: relative;
-  display: flex;
-  height: 2.75rem;
-  border: var(--wall) solid var(--pine);
-  background: var(--mint);
-  transition: background-color 140ms var(--ease-out);
-}
-
-.annex {
-  margin-left: calc(-1 * var(--wall));
-}
-
-.part[aria-pressed="true"] :is(.rooms, .annex),
-.part:is(.now, .done) :is(.rooms, .annex) {
+  gap: 0.6rem;
+  margin: 0 -1.25rem;
+  padding: 0.8rem 1.25rem;
+  border-top: 1px solid #d5d0c4;
   background: var(--white);
 }
 
-.missing .annex {
-  border-style: dashed;
-  border-left-style: solid;
-  background: none;
-}
-
-.missing .annex::after {
-  margin: auto;
-  font-size: 1.75rem;
-  font-weight: 700;
-  line-height: 1;
-  content: "+";
-}
-
-/* A wall with a doorway in it, and the door standing open. */
-.rooms > span:not(.camera) {
-  position: relative;
-  flex-basis: 0;
-}
-
-.rooms > span:not(.camera, :nth-last-child(2))::before {
-  position: absolute;
-  inset: 0 0 0 auto;
-  width: var(--wall);
-  background: linear-gradient(var(--pine) 30%, transparent 30% 72%, var(--pine) 72%);
-  content: "";
-}
-
-.rooms > span:not(.camera, :nth-last-child(2))::after {
-  position: absolute;
-  top: 30%;
-  right: var(--wall);
-  width: 42%;
-  max-width: 1rem;
-  height: 42%;
-  border: solid var(--pine);
-  border-width: 1.5px 0 0 1.5px;
-  border-top-left-radius: 100%;
-  content: "";
-}
-
-.camera {
-  position: absolute;
-  top: calc(51% - 0.45rem);
-  left: 0.6rem;
-  width: 0.9rem;
-  height: 0.9rem;
-  border-radius: 50%;
-  background: var(--camera);
-}
-
-.part[aria-pressed="false"] .camera,
-.part:is(.next, .done) .camera {
-  display: none;
-}
-
-/* Forty seconds, the length of the walk it stands for. */
-.walkthrough.now .camera {
-  animation: route 40s linear infinite;
-}
-
-@keyframes route {
-  to {
-    left: calc(100% - 1.5rem);
-  }
+.summary {
+  color: var(--slate);
+  font-size: 0.9375rem;
 }
 
 /* The end card. One --u is one pixel of the real frame, so these are the sizes
@@ -858,84 +628,45 @@ button.part {
 .ec-reach { font-size: calc(32 * var(--u)); color: #6e7c8c; line-height: 1.38; }
 .end-card .prompt { color: #fff; opacity: 0.6; font-weight: 400; }
 
-@media (max-width: 23rem) {
-  .part-name {
-    white-space: normal;
-  }
-}
-
-@media (max-width: 40rem) {
-  .rooms > span:not(.camera, :nth-last-child(2))::after {
-    display: none;
-  }
-}
-
 @media (min-width: 60rem) {
   .page {
-    --gutter: clamp(2rem, 4vw, 4rem);
-    --dock: 6.25rem;
-    --tall: clamp(4.5rem, 8.2vw, 7.75rem);
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
     grid-template-rows: repeat(4, auto) 1fr auto;
+    gap: 2.5rem 5rem;
+    min-height: calc(100vh - 3.7rem);
+    padding-top: 3rem;
   }
 
-  .page > :is(.entry, .settings),
+  .page > *,
   form.settings > fieldset {
     grid-column: 2;
   }
 
-  .entry {
-    padding-top: 2rem;
-  }
-
   .page .stage {
     position: sticky;
-    top: 0;
+    top: 2rem;
     grid-area: 1 / 1 / span 5;
     align-self: start;
-    height: calc(100vh - var(--dock));
-    margin: 0;
-    border-right: var(--wall) solid var(--pine);
   }
 
   .frame-room {
-    --room: calc(100vh - var(--dock) - 5rem);
+    --room: min(100vh - 15rem, 42rem);
   }
 
-  .page > .dock,
-  .dock {
+  .page .dock {
     grid-row: 6;
     grid-column: 1 / -1;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: var(--gutter);
+    grid-template-columns: 1fr auto;
     align-items: center;
-    min-height: var(--dock);
   }
 
   .dock .error {
     grid-column: 1 / -1;
   }
-
-  section.settings + .dock {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  h1,
-  .shape-icon::after {
-    transition: none;
-  }
-
-  .walk,
-  .moving .walk,
-  .walkthrough.now .camera {
+  .moving .walk {
     animation: none;
-  }
-
-  .revealed,
-  .record,
-  .plain {
-    transition: opacity 200ms var(--ease-out);
   }
 }

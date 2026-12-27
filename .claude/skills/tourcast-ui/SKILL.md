@@ -5,13 +5,12 @@ description: Use when changing how the Tourcast web app looks, reads or behaves,
 
 # Tourcast's interface
 
-Tourcast walks a camera through a home. The look comes from that walk: a run of
-rooms seen through their doorways, in the pink and mint of a mid-century mobile
-home. New screens come from the same place.
+Clean and plain, in the manner of Longview Home Center's site: white page, navy
+for anything you act on, brick for emphasis only, one bold sans. The video is
+the only picture on the page. When in doubt, take something away.
 
-**The house is square and the camera is round.** Walls, fields, frames and
-panels have square corners and a 3px wall. Only the camera, and the button that
-sets it going, are round. This decides every corner.
+Tourcast borrows the dealer's colours, not their identity. Do not use their
+name, badge or artwork in the app.
 
 The tokens are custom properties at the top of
 `crates/tourcast-web/public/tourcast.css`. Use them; do not add near-copies.
@@ -20,41 +19,29 @@ The tokens are custom properties at the top of
 
 | Token | Use |
 |---|---|
-| `--pink` `#f7c1c9` | The page |
-| `--mint` `#b5dfcb` | The wall behind the frame, and doorways and rooms not chosen |
-| `--pine` `#0d3b2e` | Text and walls. Errors are white on pine |
-| `--moss` `#2c5546` | Secondary text. The lightest text allowed on pink |
-| `--white` `#fff` | Things to type in, and whatever is chosen |
-| `--camera` `#c9211a` | The camera: where it is, and the button that makes the video |
+| `--white` `#fff` | The page |
+| `--navy` `#345478` | The masthead, buttons, and whatever is chosen |
+| `--brick` `#a85040` | The line under the masthead, and errors. Nothing else |
+| `--paper` `#f0ece4` | A caution or a log, set apart from the page |
+| `--ink` `#16243a` | Text |
+| `--slate` `#55636f` | Secondary text. The lightest text allowed |
+| `--line` `#83909c` | Borders of fields and of things not chosen |
 
-Red is never an error and never body text: it is 3.6:1 on pink, enough for a
-shape only. A choice always changes something besides its colour.
-
-The darker tints in the scene stay in the scene. The end card keeps the dealer's
-colours from `typst/lib/brand.typ`; never use those for the app, or the app's
-for the card.
+Navy, brick, paper and ink match `typst/lib/brand.typ`; change them together.
 
 ## Type
 
-Two self-hosted families. Anybody sets headings, buttons and the names of
-shapes. Archivo sets everything else. Sentence case throughout.
-
-Anybody has a width axis, and **width means the shape of the video**. The
-headline is tall and narrow for a vertical video and double-wide for a landscape
-one. `data-shape` on `.page` drives it. The headline's box is a fixed height, so
-changing shape never moves the control under a thumb; a new headline must fit it
-at 320px in all three shapes.
+Archivo, self-hosted. 800 for the headline, 700 for questions and buttons, 600
+for labels, 400 for the rest. Sentence case throughout.
 
 ## Layout
 
-- On a desk the frame has the left wall to itself and the questions scroll on
-  the right. On a phone the frame follows the shape question.
-- The dock stays at the bottom of both screens. It holds the video from end to
-  end as a floor plan. On the form it also holds the one red button.
-- The plan is to scale: a room is as wide as its time on screen, from `STOPS` in
-  `stage.rs`. Change that with `CameraPath::unverified_default`. The rooms have
-  no names because nobody has checked which rooms they are.
-- Settings are questions in the user's words, on the open page. No cards.
+- On a desk the frame stays on the left and the questions scroll on the right.
+  On a phone the frame follows the shape question.
+- The dock stays at the bottom of the form. It says what will be made and holds
+  the one filled button.
+- Settings are questions in the user's words, on the open page. No cards, no
+  shadows, no boxes around groups.
 - Anything that changes the video shows in the frame as it changes.
 
 `EndCard` and `Watermark` in `stage.rs` redraw `typst/endcard.typ` and the
@@ -63,11 +50,9 @@ compare a screenshot with a rendered card.
 
 ## Motion
 
-While a job runs, the scene walks from room to room, and the camera crosses the
-plan while the walkthrough records. Neither is a progress bar, so never word it
-as one. Arriving at a scene takes one step forward. Everything else answers an
-action: 140ms on a press, 200ms on a reveal, 420ms on a change of shape, always
-`--ease-out`. Reduced motion stops all of it.
+While a job runs, the scene walks from room to room. It is not a progress bar,
+so never word it as one. Nothing else moves by itself. Changes answer an action
+in 140ms to 200ms with `--ease-out`. Reduced motion stops the walk.
 
 ## Words
 

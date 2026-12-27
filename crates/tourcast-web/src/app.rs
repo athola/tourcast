@@ -14,15 +14,8 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
             <head>
                 <meta charset="utf-8" />
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
-                <meta name="theme-color" content="#f7c1c9" />
+                <meta name="theme-color" content="#345478" />
                 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-                <link
-                    rel="preload"
-                    href="/anybody.woff2"
-                    r#as="font"
-                    type="font/woff2"
-                    crossorigin="anonymous"
-                />
                 <link
                     rel="preload"
                     href="/archivo.woff2"
@@ -86,8 +79,15 @@ pub fn App() -> impl IntoView {
         job_id.set(None);
     });
 
-    move || match job_id.get() {
-        None => view! { <CutForm form on_start /> }.into_any(),
-        Some(id) => view! { <JobScreen id started=started.get_untracked() on_leave /> }.into_any(),
+    view! {
+        <header class="masthead">
+            <p class="wordmark">"Tourcast"</p>
+        </header>
+        {move || match job_id.get() {
+            None => view! { <CutForm form on_start /> }.into_any(),
+            Some(id) => {
+                view! { <JobScreen id started=started.get_untracked() on_leave /> }.into_any()
+            }
+        }}
     }
 }

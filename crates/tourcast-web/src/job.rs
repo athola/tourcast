@@ -7,7 +7,7 @@ use leptos::prelude::*;
 use tourcast_core::{Job, Phase};
 
 use crate::api::get_job;
-use crate::stage::{Frame, Rooms, Scene, shape_class};
+use crate::stage::{Frame, Scene, shape_class};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
@@ -110,7 +110,11 @@ pub fn JobScreen(
 
     let leave = move |label: &'static str| {
         view! {
-            <button type="button" class="plain" on:click=move |_| on_leave.run(job.get_untracked())>
+            <button
+                type="button"
+                class="secondary"
+                on:click=move |_| on_leave.run(job.get_untracked())
+            >
                 {label}
             </button>
         }
@@ -132,7 +136,7 @@ pub fn JobScreen(
                     }}
                 </p>
                 <div class="actions">
-                    <a class="record" href=source.clone() download=file>
+                    <a class="primary" href=source.clone() download=file>
                         "Download the video"
                     </a>
                     {leave("Make another video")}
@@ -163,51 +167,14 @@ pub fn JobScreen(
     }
     };
 
-    // The same plan as the form's timeline, filling in as each part is made.
-    let plan = move || {
-        let now = phase.get()?;
-        let has_card = job.with_untracked(|j| j.as_ref().is_some_and(|j| j.listing.is_some()));
-        let state = move |step| (now != Phase::Failed).then(|| step_state(step, now));
-        Some(view! {
-            <div class="dock" aria-hidden="true">
-                <div class="timeline">
-                    <div class=format!(
-                        "part walkthrough {}",
-                        state(Phase::Capturing).unwrap_or("next"),
-                    )>
-                        <Rooms />
-                        <span class="part-name">"Walkthrough"</span>
-                    </div>
-                    {has_card
-                        .then(|| {
-                            view! {
-                                <div class=format!(
-                                    "part card {}",
-                                    state(Phase::RenderingCard).unwrap_or("next"),
-                                )>
-                                    <span class="annex"></span>
-                                    <span class="part-name">"End card"</span>
-                                </div>
-                            }
-                        })}
-                </div>
-            </div>
-        })
-    };
-    let shape = move || {
-        phase.get();
-        job.with_untracked(|j| j.as_ref().map(|j| shape_class(j.aspect)))
-    };
-
     view! {
-        <main class="page" data-shape=shape>
-            <header class="entry">
-                <p class="wordmark">"Tourcast"</p>
+        <main class="page">
+            <div class="entry">
                 <h1 tabindex="-1" node_ref=heading aria-live="polite">
                     {headline}
                 </h1>
                 <p class="link-help">{about}</p>
-            </header>
+            </div>
             <section class="stage" aria-label="Your video">
                 {stage}
             </section>
@@ -216,16 +183,7 @@ pub fn JobScreen(
                     {trouble}
                 </p>
             </section>
-            {plan}
         </main>
-    }
-}
-
-fn step_state(step: Phase, now: Phase) -> &'static str {
-    match (step as u8).cmp(&(now as u8)) {
-        std::cmp::Ordering::Less => "done",
-        std::cmp::Ordering::Equal => "now",
-        std::cmp::Ordering::Greater => "next",
     }
 }
 
@@ -242,7 +200,11 @@ fn Steps(now: Phase, has_card: bool) -> impl IntoView {
                 .into_iter()
                 .flatten()
                 .map(|step| {
-                    let state = step_state(step, now);
+                    let state = match (step as u8).cmp(&(now as u8)) {
+                        std::cmp::Ordering::Less => "done",
+                        std::cmp::Ordering::Equal => "now",
+                        std::cmp::Ordering::Greater => "next",
+                    };
                     view! {
                         <li class=state aria-current=(state == "now").then_some("step")>
                             {step.label()}
