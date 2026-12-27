@@ -43,8 +43,9 @@ for labels, 400 for the rest. Sentence case throughout.
 - Settings are questions in the user's words, on the open page. No cards, no
   shadows, no boxes around groups.
 - Help that only some people need goes behind an info button beside the question,
-  as in `RightsInfo`. It opens on a press, never on hover alone. Anything
-  everyone must know stays on the page.
+  as in `RightsInfo`. It opens on a press, never on hover alone, and in the
+  page, so it never covers the answers. Anything everyone must know stays on the
+  page.
 - Anything that changes the video shows in the frame as it changes.
 
 `EndCard` and `Watermark` in `stage.rs` redraw `typst/endcard.typ` and the

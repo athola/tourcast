@@ -192,10 +192,6 @@ form.settings {
 }
 
 /* The legend floats so the info button can sit beside it. */
-.rights {
-  position: relative;
-}
-
 .rights > legend {
   float: left;
 }
@@ -231,7 +227,7 @@ form.settings {
   background: var(--navy);
 }
 
-/* In the page on a phone, where there is no room to float. */
+/* In the page, so it never covers the answers it explains. */
 .info-panel {
   clear: both;
   display: grid;
@@ -698,13 +694,6 @@ form.settings {
     gap: 2.5rem 5rem;
     min-height: calc(100vh - 3.7rem);
     padding-top: 3rem;
-  }
-
-  .info-panel {
-    position: absolute;
-    top: 2.25rem;
-    z-index: 1;
-    margin: 0;
   }
 
   .page > *,

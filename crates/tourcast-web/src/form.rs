@@ -315,13 +315,12 @@ fn RightsInfo() -> impl IntoView {
     Effect::new(move |_| {
         let click = window_event_listener(leptos::ev::click, move |ev| {
             let target = event_target::<web_sys::Node>(&ev);
-            let inside = button
+            // Choosing an answer leaves it open, to read while deciding.
+            let in_question = button
                 .get_untracked()
-                .is_some_and(|b| b.contains(Some(&target)))
-                || panel
-                    .get_untracked()
-                    .is_some_and(|p| p.contains(Some(&target)));
-            if !inside {
+                .and_then(|b| b.parent_element())
+                .is_some_and(|question| question.contains(Some(&target)));
+            if !in_question {
                 open.set(false);
             }
         });
