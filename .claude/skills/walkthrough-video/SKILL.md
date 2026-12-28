@@ -6,8 +6,9 @@ description: Use when choosing shots, cutting, captioning, grading, scoring or l
 # A walkthrough that looks like the house
 
 The video is evidence about a home someone may buy. Every frame must be the
-tour as Matterport draws it. What makes a property video look generated is
-picture that was never photographed, so do not add any.
+tour as Matterport draws it, apart from edges its stitching left ragged. What
+makes a property video look generated is picture that was never photographed, so
+do not add any.
 
 ## Never
 
@@ -21,8 +22,8 @@ picture that was never photographed, so do not add any.
 
 ## Allowed
 
-Choosing shots, trimming, hard cuts, captions, a voiceover, the end card. Leave
-colour alone: the scan is already graded, and a second grade makes paint and
+Choosing shots, trimming, hard cuts, captions, a voiceover, the end card, and
+straightening an edge that is straight in the house (below). Leave colour alone: the scan is already graded, and a second grade makes paint and
 flooring look like something they are not.
 
 ## Smooth motion
@@ -62,12 +63,49 @@ Matterport stitches each view from several photos, and the joins leave ragged
 edges on things near the camera: counter edges, fan blades, ceiling beams, wall
 ends. They stay on the same spot of the object as the camera turns, so filming
 again does not help. Check the first, middle and last frame of every shot at full
-size. Odd staging, such as an elaborately folded napkin, looks just as false.
+size.
 
-Never repaint them. Frame them out, trim the pan, or drop the stop. To reframe
-without going soft, call `capture/dist/record.js` with a larger `width` and
-`height` in the same shape, such as 1620 by 2880, and crop that. Keep the crop
-still.
+Straighten them with `tourcast straighten`. Do not crop or zoom past them: that
+loses the room and the edge is still wrong. The command moves the edge back to
+its line and fills the few pixels in between with a mirror image of the surface
+beside them. It generates nothing.
+
+```bash
+tourcast straighten --footage out/footage.mp4 --edges edges.json \
+  --out out/straightened.mp4
+```
+
+```json
+{"shots": [{"first": 0, "last": 85, "edges": [
+  {"name": "counter", "key": 40, "from": [206, 2310], "to": [1130, 1984], "reach": 22},
+  {"name": "blade tip", "key": 85, "from": [950, 315], "via": [[979, 292], [1017, 294]],
+   "to": [1100, 329], "reach": 5, "clear": [24, 0], "hard_ends": true}
+]}]}
+```
+
+- You list the edges by hand; nothing finds them for you. Frames count from 0,
+  and pixels are those of the footage.
+- `first` and `last` bound one stop. The camera may turn between them but not
+  move; the command refuses if the frames do not line up.
+- `key` is a frame showing the whole edge. Every other frame follows from it.
+- `reach` is how far the ragged edge strays from the line. Start with the worst
+  bite and add a few pixels.
+- A straight edge is fitted to the picture. Points in `via` make it a curve,
+  drawn exactly where you put it.
+- `clear` removes stray picture above (or left of) and below (or right of) the
+  line. Use it against plain ceiling or wall. Across anything with a pattern or
+  a post, the mirror image shows.
+- `hard_ends` repairs right up to both ends, for an edge that meets a corner.
+
+Record larger than you deliver, such as 1620 by 2880, by calling
+`capture/dist/record.js` with that `width` and `height`. Edges are easier to
+place, and scaling down hides the repair. Then compare before and after at full
+size on several frames, corners above all.
+
+Straighten only what is straight in the house. A dent, a crack or a gap is the
+house: leave it. So is odd staging, such as an elaborately folded napkin. If it
+looks false, drop the stop. Use the straightened file as the footage for
+`tourcast assemble`, and keep the original.
 
 Watch the result at full size before sending it. A contact sheet hides judder,
 blur and leftover buttons.
@@ -91,7 +129,8 @@ file; do not reopen the tour to try another edit.
 
 ## Where this comes from
 
-Tested here: frame stepping, fades, the reel's controls. Read in the source:
+Tested here: frame stepping, fades, the reel's controls, straightening (on one
+tour). Read in the source:
 [timecut](https://github.com/tungs/timecut),
 [Matterport's terms](https://matterport.com/terms-of-use),
 [AB 723](https://legiscan.com/CA/text/AB723/),

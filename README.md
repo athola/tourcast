@@ -41,7 +41,9 @@ and the finished video plays and downloads there.
 The camera follows the highlight reel the tour's owner made. Playwright drives
 the browser, and the recorder stops the page's clock and draws one frame at a
 time, so the motion is smooth however slow the machine. Nothing in the picture
-is generated or interpolated. It runs as a Node process that takes a JSON
+is generated or interpolated. Where Matterport's stitching leaves a counter or
+fan blade ragged, `tourcast straighten` puts the edge back using the picture
+beside it; you list the edges. It runs as a Node process that takes a JSON
 request and prints a JSON result.
 
 ## Rights

@@ -6,6 +6,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use tourcast_capture::{CameraPath, CaptureResult, Route, model};
 use tourcast_core::{Aspect, Attestation, Listing, ModelId, parse_link};
 use tourcast_render::Card;
+use tourcast_video::straighten::{Plan, straighten};
 use tourcast_video::{AssembleRequest, END_CARD_SECONDS};
 
 #[derive(Parser)]
@@ -79,6 +80,18 @@ enum Command {
         out: Utf8PathBuf,
         #[command(flatten)]
         cut: CutArgs,
+    },
+    /// Straighten edges the scan left ragged, such as a counter or fan blade.
+    ///
+    /// Moves pixels already in the footage; generates nothing.
+    Straighten {
+        #[arg(long)]
+        footage: Utf8PathBuf,
+        /// JSON listing the edges, described in the walkthrough-video skill.
+        #[arg(long)]
+        edges: Utf8PathBuf,
+        #[arg(long, default_value = "out/straightened.mp4")]
+        out: Utf8PathBuf,
     },
     /// Capture, render, and assemble in one pass.
     Build {
@@ -374,6 +387,18 @@ async fn main() -> Result<()> {
             create_parent(&out)?;
             cut.assemble(footage, trim_head, end_card, end_card_seconds, &out)
                 .await?;
+        }
+
+        Command::Straighten {
+            footage,
+            edges,
+            out,
+        } => {
+            ensure!(footage != out, "--out would overwrite the footage");
+            let plan: Plan = read_json(&edges)?;
+            create_parent(&out)?;
+            straighten(&footage, &plan, &out)?;
+            println!("{out}");
         }
 
         Command::Build {

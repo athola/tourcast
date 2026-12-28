@@ -1,6 +1,9 @@
 //! Assembles footage, end card, voiceover and burned-in captions into a
 //! finished cut. Thin orchestration over ffmpeg.
 
+mod rotation;
+pub mod straighten;
+
 use camino::{Utf8Path, Utf8PathBuf};
 use tokio::process::Command;
 use tourcast_core::Aspect;
@@ -14,6 +17,8 @@ pub enum VideoError {
     Ffmpeg { code: i32, stderr: String },
     #[error("ffmpeg not found on PATH")]
     NotInstalled,
+    #[error("could not straighten: {0}")]
+    Straighten(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

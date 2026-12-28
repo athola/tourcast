@@ -9,3 +9,4 @@ tourcast-core = { path = "../tourcast-core" }
 thiserror.workspace = true
 tokio.workspace = true
 camino.workspace = true
+serde.workspace = true
