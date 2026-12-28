@@ -27,19 +27,36 @@ means the same thing there.
 | `fp` | `0` | Hides the floor plan button. |
 | `play` | `1` | Autostarts. |
 
-Leave `dh` and `qs` at their defaults: `qs=1` skips the dollhouse fly-in, which
-is the best opening shot available.
+Leave `dh` and `qs` at their defaults.
 
 ## The sidecar
 
-It must run headed; CLAUDE.md says why. `xvfb-run` satisfies the `DISPLAY`
-check but has no GPU, so use it only on a host that exposes one.
+It must run headed, on the graphics card; CLAUDE.md says why. `browser.ts`
+prints the renderer it got and exits 4 on SwiftShader or llvmpipe. Under WSL2 it
+sets the variables that reach the Windows driver; you supply `DISPLAY=:0`.
+`TOURCAST_CHROMIUM` points it at another browser.
 
 `capture` runs the compiled `capture/dist/record.js`. Run `make sidecar-build`
-after editing `record.ts`; a stale build is refused.
+after editing anything in `capture/src/`; a stale build is refused.
 
 If you add a pipeline stage, add a `Phase` in `tourcast_core` and report it
 through `ProgressHandle::advance`, so the UI moves.
+
+## The highlight reel
+
+The default route. Things found by trying it:
+
+- The opening flight takes about 11 seconds, and nothing responds until it ends.
+- Play does nothing until Next has been clicked once, and may ignore a click
+  while the camera is moving. It needs a real mouse click, not `.click()`.
+- Each stop is one pan, then the picture holds still and fades while the next
+  room loads. The playing bar's `transition-duration` is the pan's length, and
+  the recorder films only the pan.
+- `aria-label`, `alt` and `.story-tour-progress-bar` stay put. Other class names
+  are hashed.
+
+A tour without a reel makes the sidecar exit 3. Record once and recut the file:
+see `walkthrough-video`, which also covers choosing stops and Matterport's terms.
 
 ## Camera path
 
@@ -58,12 +75,14 @@ without narration. Never rotate a full 360, which induces motion sickness.
 
 ## Provenance
 
-`tourcast build` refuses to make a publishable cut from a path that is not
+The highlight reel belongs to the tour, so it needs no check. `tourcast build`
+refuses to make a publishable cut from a `--camera-path` that is not
 `Provenance::Verified` for that model id. Room order belongs to one space, so
 another tour's path does not count. `--allow-unverified-path` overrides it;
 previews are never blocked.
 
-`CameraPath::unverified_default()` is a guess. To replace it, run
+`CameraPath::unverified_default()` is a guess, used only for previews of tours
+with no reel. To replace it, run
 `tourcast probe <link> --out path.json` and pass the file with `--camera-path`.
 `probe` reads the tour's rooms from the Model API at `api.matterport.com`,
 which needs no GPU, only `MATTERPORT_TOKEN_ID` and `MATTERPORT_TOKEN_SECRET`

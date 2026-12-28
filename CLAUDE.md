@@ -9,6 +9,8 @@ walkthrough footage, Typst-rendered cards, assembled with ffmpeg.
 Read the skill in `.claude/skills/` that covers what you are touching:
 
 - `matterport-capture` — link ingest, URL parameters, camera paths, `probe`
+- `walkthrough-video` — what may be done to the pictures, shots, disclosure,
+  Matterport's terms
 - `typst-cards` — anything under `typst/`, the render data contract
 - `tourcast-ui` — how the web app looks, reads and behaves
 - `rust-leptos-workspace` — crates, features, dependency and toolchain versions
@@ -23,7 +25,12 @@ video. CI runs both.
   Chromium falls back to software rendering, and the result is a video file of
   the right length with nothing usable in it. So capture cannot run in CI, and
   both `capture/src/record.ts` and `tourcast_capture::capture` refuse to start
-  without `DISPLAY`. Do not add a headless switch.
+  without `DISPLAY`. A display is not enough: Chromium quietly draws in software
+  when it cannot reach the graphics card, so the recorder checks the renderer
+  and refuses. Do not add a headless switch or relax that check.
+
+- **Every frame is the tour as Matterport draws it.** No generated, interpolated
+  or retouched picture. `walkthrough-video` lists what is allowed.
 
 - **`tourcast-core` must stay wasm-compatible.** The browser uses its parser
   and its job types. No tokio, filesystem, clock or `uuid`: ids and timestamps
@@ -39,8 +46,17 @@ video. CI runs both.
 
 ## Known gaps
 
-- **No real capture has ever run.** It needs a GPU behind a display; Xvfb alone
-  is not enough. Everything after capture is tested against a synthetic clip.
+- **Recording breaks Matterport's Terms of Use as written.** They prohibit
+  automated scripts that access or copy the service, and we found no exception
+  for a tour's owner. Get permission before publishing or recording at volume.
+
+- **One tour, on one machine.** Recording has only been run on TpHDzFKGCGi, under
+  WSL2 with an NVIDIA card. The reel's buttons are found by their labels, which
+  Matterport can change. Following beats has not been run since the recorder
+  was rewritten.
+
+- **The voiceover and captions in `assets/` do not fit a highlights video.** They
+  are timed to the built-in path.
 
 - **`tourcast probe` has never called the live API.** Its query comes from
   Matterport's docs. Check it with `--print-query` in their console first.
@@ -50,6 +66,5 @@ video. CI runs both.
   moves, so nothing guarantees the camera reaches each room. Watch the footage
   before publishing.
 
-- **The web app always uses the built-in, unverified path,** and unlike
-  `tourcast build` it does not refuse to make a publishable cut from it. It only
-  tells the user to watch the whole video first.
+- **Tours without highlights get a guessed route,** in previews only. A video for
+  publishing is refused instead, in the web app as well as `tourcast build`.

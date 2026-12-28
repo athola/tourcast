@@ -129,7 +129,7 @@ pub fn JobScreen(
             view! {
                 <p>
                     {if publishable {
-                        "Watch all of it before you publish. Nobody has checked the camera\u{2019}s route through this tour."
+                        "Watch all of it before you publish. Nobody has looked at it yet."
                     } else {
                         "This is a preview with a watermark. Don\u{2019}t publish it."
                     }}

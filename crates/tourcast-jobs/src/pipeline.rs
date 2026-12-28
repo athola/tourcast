@@ -1,7 +1,7 @@
 //! The capture → render → assemble pipeline.
 
 use camino::Utf8PathBuf;
-use tourcast_capture::{CameraPath, CaptureError};
+use tourcast_capture::CaptureError;
 use tourcast_core::{Job, Phase};
 use tourcast_render::{Card, RenderError};
 use tourcast_video::{AssembleRequest, VideoError};
@@ -51,10 +51,11 @@ impl Pipeline for TourcastPipeline {
         tokio::fs::create_dir_all(&job_dir).await?;
 
         progress.advance(Phase::Capturing).await;
-        let footage = tourcast_capture::capture(
+        let footage = tourcast_capture::capture_highlights(
             &job.model,
             job.aspect,
-            CameraPath::unverified_default().beats,
+            vec![],
+            !job.may_publish(),
             &job_dir.join("capture"),
         )
         .await?;
@@ -79,7 +80,7 @@ impl Pipeline for TourcastPipeline {
                 voiceover: None,
                 captions: None,
                 aspect: job.aspect,
-                trim_head_seconds: footage.beats_started_at_seconds,
+                trim_head_seconds: 0.0,
                 watermark: !job.may_publish(),
             },
             &cut,

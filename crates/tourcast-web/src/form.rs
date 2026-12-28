@@ -290,7 +290,7 @@ fn Rights(form: FormState, show_card: RwSignal<bool>) -> impl IntoView {
             </Show>
             <Show when=move || basis.get() != "preview">
                 <p class="caution">
-                    "The camera follows a standard route that nobody has checked against this tour. Watch the whole video before you publish it."
+                    "The camera visits the stops the tour\u{2019}s owner chose. Watch the whole video before you publish it."
                 </p>
             </Show>
         </fieldset>

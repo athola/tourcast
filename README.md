@@ -3,8 +3,8 @@
 Turn a Matterport link into social media content: a captured walkthrough,
 branded cards, and cuts sized for landscape, vertical, and square.
 
-Recording has not yet been run against a real tour. See the known gaps in
-[CLAUDE.md](CLAUDE.md).
+Recording has been run on one real tour. Matterport's terms prohibit automated
+recording, so read the known gaps in [CLAUDE.md](CLAUDE.md) first.
 
 ## Getting started
 
@@ -38,9 +38,11 @@ A capture takes minutes, so the web app queues a job, returns an id, and polls
 for status. The job is in the address, so the page can be closed and reopened,
 and the finished video plays and downloads there.
 
-Playwright drives the browser because it records video and handles GPU-backed
-pages out of the box, which the Rust options do not. It runs as a Node process
-that takes a JSON request and prints a JSON result.
+The camera follows the highlight reel the tour's owner made. Playwright drives
+the browser, and the recorder stops the page's clock and draws one frame at a
+time, so the motion is smooth however slow the machine. Nothing in the picture
+is generated or interpolated. It runs as a Node process that takes a JSON
+request and prints a JSON result.
 
 ## Rights
 
@@ -53,8 +55,9 @@ tourcast build <link> --listing listing.json \
   --rights licensed --licensor "..." --agreement "..."
 ```
 
-A publishable cut also needs a camera path verified for that tour (see
-`tourcast probe --help`), or `--allow-unverified-path`.
+A publishable cut follows the tour's highlights. If it has none, pass a camera
+path verified for that tour (see `tourcast probe --help`), or accept a guess
+with `--allow-unverified-path`.
 
 For tours you do not own, get written permission first.
 

@@ -3,8 +3,8 @@
 use anyhow::{Context, Result, bail, ensure};
 use camino::{Utf8Path, Utf8PathBuf};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use tourcast_capture::{CameraPath, model};
-use tourcast_core::{Aspect, Attestation, Listing, parse_link};
+use tourcast_capture::{CameraPath, CaptureResult, Route, model};
+use tourcast_core::{Aspect, Attestation, Listing, ModelId, parse_link};
 use tourcast_render::Card;
 use tourcast_video::{AssembleRequest, END_CARD_SECONDS};
 
@@ -29,9 +29,8 @@ enum Command {
         aspect: AspectArg,
         #[arg(long, default_value = "out/capture")]
         out: Utf8PathBuf,
-        /// JSON camera path. Defaults to the built-in, unverified one.
-        #[arg(long)]
-        camera_path: Option<Utf8PathBuf>,
+        #[command(flatten)]
+        route: RouteArgs,
     },
     /// Render a card from a listing JSON file.
     Render {
@@ -70,8 +69,8 @@ enum Command {
         #[arg(long)]
         footage: Utf8PathBuf,
         #[arg(long)]
-        end_card: Utf8PathBuf,
-        /// Seconds to drop from the head. `build` measures this itself.
+        end_card: Option<Utf8PathBuf>,
+        /// Seconds to drop from the head.
         #[arg(long, default_value_t = 0.0)]
         trim_head: f32,
         #[arg(long, default_value_t = END_CARD_SECONDS)]
@@ -88,15 +87,68 @@ enum Command {
         listing: Utf8PathBuf,
         #[arg(long, default_value = "out/walkthrough.mp4")]
         out: Utf8PathBuf,
-        /// JSON camera path. Defaults to the built-in, unverified one.
-        #[arg(long)]
-        camera_path: Option<Utf8PathBuf>,
+        #[command(flatten)]
+        route: RouteArgs,
         /// Publish from a camera path nobody has checked against this tour.
         #[arg(long)]
         allow_unverified_path: bool,
         #[command(flatten)]
         cut: CutArgs,
     },
+}
+
+/// Where the camera goes. Without either, it visits every stop in the tour's
+/// own highlight reel.
+#[derive(Args)]
+struct RouteArgs {
+    /// Keep only these stops of the highlight reel, such as `1,2,8`.
+    #[arg(long, value_delimiter = ',', conflicts_with = "camera_path",
+          value_parser = clap::value_parser!(u32).range(1..))]
+    stops: Vec<u32>,
+    /// Follow this JSON camera path, from `probe`, instead of the highlights.
+    #[arg(long)]
+    camera_path: Option<Utf8PathBuf>,
+}
+
+impl RouteArgs {
+    /// Film the tour. `may_guess` accepts a route nobody has checked.
+    async fn capture(
+        self,
+        id: &ModelId,
+        aspect: Aspect,
+        may_guess: bool,
+        out: &Utf8Path,
+    ) -> Result<CaptureResult> {
+        let Some(file) = self.camera_path else {
+            return Ok(tourcast_capture::capture_highlights(
+                id, aspect, self.stops, may_guess, out,
+            )
+            .await?);
+        };
+        let CameraPath { beats, .. } = read_json(&file)?;
+        Ok(tourcast_capture::capture(id, aspect, Route::Beats { beats }, out).await?)
+    }
+
+    /// Stop before any work if the path given cannot be used.
+    fn check(&self, id: &ModelId, may_guess: bool) -> Result<()> {
+        let Some(file) = &self.camera_path else {
+            return Ok(());
+        };
+        let path: CameraPath = read_json(file)?;
+        ensure!(!path.beats.is_empty(), "camera path `{file}` has no beats");
+        if path.is_verified_for(id) {
+            return Ok(());
+        }
+        ensure!(
+            may_guess,
+            "refusing to build a publishable cut from an unverified camera path: nobody has \
+             checked this tour's room order.\n\
+             Leave out --camera-path to follow the tour's highlights, or pass \
+             --allow-unverified-path to accept it deliberately."
+        );
+        eprintln!("note: nobody has checked this camera path against this tour.");
+        Ok(())
+    }
 }
 
 /// Options shared by everything that produces a finished cut.
@@ -145,7 +197,7 @@ impl CutArgs {
         self,
         footage: Utf8PathBuf,
         trim_head_seconds: f32,
-        end_card: Utf8PathBuf,
+        end_card: Option<Utf8PathBuf>,
         end_card_seconds: f32,
         out: &Utf8Path,
     ) -> Result<()> {
@@ -153,7 +205,7 @@ impl CutArgs {
         tourcast_video::assemble(
             &AssembleRequest {
                 footage,
-                end_card: Some(end_card),
+                end_card,
                 end_card_seconds,
                 voiceover: self.voiceover,
                 captions: self.captions,
@@ -235,15 +287,6 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Utf8Path) -> Result<T> {
     serde_json::from_slice(&bytes).with_context(|| format!("could not parse `{path}`"))
 }
 
-fn load_camera_path(file: Option<&Utf8Path>) -> Result<CameraPath> {
-    let Some(file) = file else {
-        return Ok(CameraPath::unverified_default());
-    };
-    let path: CameraPath = read_json(file)?;
-    ensure!(!path.beats.is_empty(), "camera path `{file}` has no beats");
-    Ok(path)
-}
-
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -261,18 +304,12 @@ async fn main() -> Result<()> {
             link,
             aspect,
             out,
-            camera_path,
+            route,
         } => {
             let id = parse_link(&link)?;
-            let path = load_camera_path(camera_path.as_deref())?;
-            if !path.is_verified_for(&id) {
-                eprintln!("note: nobody has checked this camera path against this tour.");
-            }
-            let footage = tourcast_capture::capture(&id, aspect.into(), path.beats, &out).await?;
-            println!(
-                "{} ({:.1}s, after {:.1}s to trim)",
-                footage.video_path, footage.duration_seconds, footage.beats_started_at_seconds
-            );
+            route.check(&id, true)?;
+            let footage = route.capture(&id, aspect.into(), true, &out).await?;
+            println!("{} ({:.1}s)", footage.video_path, footage.duration_seconds);
         }
 
         Command::Render {
@@ -343,26 +380,15 @@ async fn main() -> Result<()> {
             link,
             listing,
             out,
-            camera_path,
+            route,
             allow_unverified_path,
             cut,
         } => {
             let id = parse_link(&link)?;
-            let path = load_camera_path(camera_path.as_deref())?;
+            let may_guess = allow_unverified_path || !cut.attestation()?.permits_publication();
+            route.check(&id, may_guess)?;
             let listing: Listing = read_json(&listing)?;
             create_parent(&out)?;
-
-            if cut.attestation()?.permits_publication()
-                && !path.is_verified_for(&id)
-                && !allow_unverified_path
-            {
-                bail!(
-                    "refusing to build a publishable cut from an unverified camera path: nobody \
-                     has checked this tour's room order.\n\
-                     Pass a verified path with --camera-path, or --allow-unverified-path to \
-                     accept it deliberately."
-                );
-            }
 
             // Rendered first: it takes a second, and a bad template should not
             // cost a capture.
@@ -371,12 +397,13 @@ async fn main() -> Result<()> {
             let aspect = cut.aspect.into();
             tourcast_render::render(Card::End, &listing, aspect, &end_card).await?;
 
-            let footage =
-                tourcast_capture::capture(&id, aspect, path.beats, "out/capture".into()).await?;
+            let footage = route
+                .capture(&id, aspect, may_guess, "out/capture".into())
+                .await?;
             cut.assemble(
                 footage.video_path,
-                footage.beats_started_at_seconds,
-                end_card,
+                0.0,
+                Some(end_card),
                 END_CARD_SECONDS,
                 &out,
             )

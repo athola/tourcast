@@ -146,7 +146,7 @@ smoke: ## Render + assemble against real typst and ffmpeg (no capture)
 .PHONY: capture-smoke
 capture-smoke: sidecar-build ## Real capture of the reference tour. Needs a display with a GPU; never in CI
 	cargo run --locked -p tourcast-cli -- capture \
-		"https://my.matterport.com/show/?m=TpHDzFKGCGi" --aspect vertical
+		"https://my.matterport.com/show/?m=TpHDzFKGCGi" --aspect vertical --stops 1
 
 .PHONY: tools-report
 tools-report: ## Report which external binaries are present
