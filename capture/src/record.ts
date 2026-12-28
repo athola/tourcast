@@ -201,13 +201,13 @@ async function startReel(page: Page, play: Locator): Promise<void> {
   const pause = page.locator('button[aria-label="Pause"]');
   for (let attempt = 1; attempt <= 6; attempt++) {
     if ((await play.count()) > 0) await play.click({ force: true });
-    for (let i = 0; i < 5; i++) {
+    // Look before every frame: the pan is timed from the moment it starts, and
+    // that can be well after the click.
+    for (let i = 0; i < FPS; i++) {
       if ((await pause.count()) > 0) return;
       await step(page);
     }
     console.error(`the reel ignored Play (try ${String(attempt)})`);
-    // Let whatever it was doing finish.
-    for (let i = 0; i < FPS; i++) await step(page);
   }
   throw new Error("the tour's highlights did not start playing");
 }
