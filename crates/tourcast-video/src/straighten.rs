@@ -695,6 +695,23 @@ mod tests {
     }
 
     #[test]
+    fn an_edge_with_points_along_it_follows_them() {
+        let camera = Camera::new(400, 300, 75.0);
+        let curve = Edge {
+            from: [20.0, 105.0],
+            via: vec![[120.0, 130.0], [240.0, 160.0]],
+            to: [380.0, 195.0],
+            ..edge()
+        };
+        let mut frame = picture(&camera, &IDENTITY);
+        assert!(worst(&frame, &camera, &IDENTITY) > 4.5);
+        let seam = Seam::measure(&curve, &frame).unwrap();
+        seam.apply(&mut frame, &camera, &IDENTITY);
+        let worst = worst(&frame, &camera, &IDENTITY);
+        assert!(worst < 1.5, "still {worst} pixels out");
+    }
+
+    #[test]
     fn picture_away_from_the_edge_is_left_exactly_alone() {
         let camera = Camera::new(400, 300, 75.0);
         let before = picture(&camera, &IDENTITY);

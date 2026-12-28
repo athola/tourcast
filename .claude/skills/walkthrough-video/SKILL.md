@@ -88,14 +88,16 @@ tourcast straighten --footage out/footage.mp4 --edges edges.json \
 - `first` and `last` bound one stop. The camera may turn between them but not
   move; the command refuses if the frames do not line up.
 - `key` is a frame showing the whole edge. Every other frame follows from it.
-- `reach` is how far the ragged edge strays from the line. Start with the worst
-  bite and add a few pixels.
+- `reach` is how far the ragged edge strays from the line, at least 2. Start with
+  the worst bite and add a few pixels. An edge must be at least 24 pixels long.
 - A straight edge is fitted to the picture. Points in `via` make it a curve,
   drawn exactly where you put it.
 - `clear` removes stray picture above (or left of) and below (or right of) the
   line. Use it against plain ceiling or wall. Across anything with a pattern or
   a post, the mirror image shows.
 - `hard_ends` repairs right up to both ends, for an edge that meets a corner.
+- `fov_degrees`, beside `shots`, is the vertical field of view. It defaults to
+  75, which is what Showcase uses.
 
 Record larger than you deliver, such as 1620 by 2880, by calling
 `capture/dist/record.js` with that `width` and `height`. Edges are easier to
@@ -114,7 +116,7 @@ blur and leftover buttons.
 
 - Do not call it filmed, or drone, or live. It is made from a 3D tour.
 - If anything in the picture was altered, say so on the video and keep the
-  original. California's AB 723 requires that for altered listing images; check
+  original. Count a straightened edge as altered. California's AB 723 requires that for altered listing images; check
   the local rules and the MLS.
 
 ## Matterport's terms
