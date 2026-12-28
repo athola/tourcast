@@ -29,8 +29,10 @@ video. CI runs both.
   when it cannot reach the graphics card, so the recorder checks the renderer
   and refuses. Do not add a headless switch or relax that check.
 
-- **Every frame is the tour as Matterport draws it.** No generated, interpolated
-  or retouched picture. `walkthrough-video` lists what is allowed.
+- **Every frame is the tour as Matterport draws it.** No generated or
+  interpolated picture. The one repair allowed is `tourcast straighten`, which
+  moves existing pixels to mend edges the stitching left ragged.
+  `walkthrough-video` lists what is allowed.
 
 - **`tourcast-core` must stay wasm-compatible.** The browser uses its parser
   and its job types. No tokio, filesystem, clock or `uuid`: ids and timestamps
