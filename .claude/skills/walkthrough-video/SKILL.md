@@ -56,6 +56,19 @@ views and pans. Then drop stops with `--stops`:
 
 - `--stops` keeps whole stops. If a pan ends behind a wall, trim it with ffmpeg.
 
+## Flaws in the scan
+
+Matterport stitches each view from several photos, and the joins leave ragged
+edges on things near the camera: counter edges, fan blades, ceiling beams, wall
+ends. They stay on the same spot of the object as the camera turns, so filming
+again does not help. Check the first, middle and last frame of every shot at full
+size. Odd staging, such as an elaborately folded napkin, looks just as false.
+
+Never repaint them. Frame them out, trim the pan, or drop the stop. To reframe
+without going soft, call `capture/dist/record.js` with a larger `width` and
+`height` in the same shape, such as 1620 by 2880, and crop that. Keep the crop
+still.
+
 Watch the result at full size before sending it. A contact sheet hides judder,
 blur and leftover buttons.
 
