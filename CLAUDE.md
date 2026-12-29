@@ -55,7 +55,8 @@ video. CI runs both.
 - **One tour, on one machine.** Recording has only been run on TpHDzFKGCGi, under
   WSL2 with an NVIDIA card. The reel's buttons are found by their labels, which
   Matterport can change. Following beats has not been run since the recorder
-  was rewritten.
+  was rewritten. `--views` relies on link parameters (`ss`, `sr`) that Matterport
+  does not document in full; how they count was worked out on that tour.
 
 - **The voiceover and captions in `assets/` do not fit a highlights video.** They
   are timed to the built-in path.

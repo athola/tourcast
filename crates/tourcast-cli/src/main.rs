@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use camino::{Utf8Path, Utf8PathBuf};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use tourcast_capture::{CameraPath, CaptureResult, Route, model};
+use tourcast_capture::{CameraPath, CaptureResult, Route, ViewList, model};
 use tourcast_core::{Aspect, Attestation, Listing, ModelId, parse_link};
 use tourcast_render::Card;
 use tourcast_video::straighten::{Plan, straighten};
@@ -110,7 +110,7 @@ enum Command {
     },
 }
 
-/// Where the camera goes. Without either, it visits every stop in the tour's
+/// Where the camera goes. Without any of these, it visits every stop in the tour's
 /// own highlight reel.
 #[derive(Args)]
 struct RouteArgs {
@@ -121,6 +121,10 @@ struct RouteArgs {
     /// Follow this JSON camera path, from `probe`, instead of the highlights.
     #[arg(long)]
     camera_path: Option<Utf8PathBuf>,
+    /// Film the views in this JSON file, one clip each, instead of the
+    /// highlights. The matterport-capture skill describes it.
+    #[arg(long, conflicts_with_all = ["stops", "camera_path"])]
+    views: Option<Utf8PathBuf>,
 }
 
 impl RouteArgs {
@@ -132,6 +136,10 @@ impl RouteArgs {
         may_guess: bool,
         out: &Utf8Path,
     ) -> Result<CaptureResult> {
+        if let Some(file) = self.views {
+            let ViewList { views, .. } = read_json(&file)?;
+            return Ok(tourcast_capture::capture(id, aspect, Route::Views { views }, out).await?);
+        }
         let Some(file) = self.camera_path else {
             return Ok(tourcast_capture::capture_highlights(
                 id, aspect, self.stops, may_guess, out,
@@ -144,6 +152,12 @@ impl RouteArgs {
 
     /// Stop before any work if the path given cannot be used.
     fn check(&self, id: &ModelId, may_guess: bool) -> Result<()> {
+        if let Some(file) = &self.views {
+            let list: ViewList = read_json(file)?;
+            return list
+                .check(id)
+                .map_err(|why| anyhow::anyhow!("cannot use `{file}`: {why}"));
+        }
         let Some(file) = &self.camera_path else {
             return Ok(());
         };

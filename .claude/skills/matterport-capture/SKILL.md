@@ -27,7 +27,7 @@ means the same thing there.
 | `fp` | `0` | Hides the floor plan button. |
 | `play` | `1` | Autostarts. |
 
-Leave `dh` and `qs` at their defaults.
+Leave `dh` at its default. `qs`, `ss` and `sr` are for `--views`, below.
 
 ## The sidecar
 
@@ -57,6 +57,37 @@ The default route. Things found by trying it:
 
 A tour without a reel makes the sidecar exit 3. Record once and recut the file:
 see `walkthrough-video`, which also covers choosing stops and Matterport's terms.
+
+## Views: the rooms the reel leaves out
+
+A reel shows what its owner picked, rarely the whole home. `--views file.json`
+films pans you choose, one clip each, and joins them in order:
+
+```json
+{ "model_id": "TpHDzFKGCGi",
+  "views": [{ "name": "pantry", "position": 40, "from": 72, "to": 96, "seconds": 3 }] }
+```
+
+- `position` is the number `ss` takes in a link to the tour, which counts from 1.
+  Matterport's own data counts the same positions from 0.
+- `from` and `to` are degrees turned right from the top of the floor plan. `tilt`
+  is degrees above level. In the link, `sr=tilt,turn` is in radians, and turns
+  left.
+- 0.3 degrees a frame, about 28 in 3 seconds, matches the reel's pace. A pan
+  cannot turn further than a drag across the picture: about 38 degrees in a
+  vertical video at 1080x1920.
+- The recorder drags the picture round, because a held arrow key turns a set
+  amount per frame and cannot be slowed. Do not click: a click walks forward.
+- The player draws a ring under the pointer and rings on the floor, inside the
+  picture. The recorder turns off the player's own settings for them as its
+  script loads, and stops if it cannot find them.
+- A view that stays black, or does not turn, is tried again up to three times.
+- Look first. Open each position at a few angles, small, and pick from stills.
+  Avoid mirrors that show the camera, and blinds or shelves the scan tore.
+- Rooms can only be filmed from where the scanner stood. A porch with no position
+  shows only through the door.
+
+A list for another tour is refused, because positions are numbered per tour.
 
 ## Camera path
 

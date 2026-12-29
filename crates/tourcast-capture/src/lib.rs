@@ -90,6 +90,71 @@ pub enum Route {
     Beats {
         beats: Vec<Beat>,
     },
+    Views {
+        views: Vec<View>,
+    },
+}
+
+/// One slow pan from one of the tour's camera positions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct View {
+    /// Names the clip.
+    pub name: String,
+    /// The position's number as `ss` gives it in a link to the tour, from 1.
+    pub position: u32,
+    /// Where the pan starts and ends, in degrees turned right from the top of
+    /// the floor plan.
+    pub from: f32,
+    pub to: f32,
+    /// Degrees above level.
+    #[serde(default)]
+    pub tilt: f32,
+    pub seconds: f32,
+}
+
+/// Views chosen by hand for one tour, to film rooms its highlights leave out.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewList {
+    pub model_id: String,
+    pub views: Vec<View>,
+}
+
+impl ViewList {
+    /// Why these views cannot be filmed on `model`, if they cannot. Positions
+    /// are numbered within one tour and mean nothing in another.
+    pub fn check(&self, model: &ModelId) -> Result<(), String> {
+        if self.model_id != model.as_str() {
+            return Err(format!(
+                "the views are for tour {}, not {model}",
+                self.model_id
+            ));
+        }
+        if self.views.is_empty() {
+            return Err("there are no views to film".to_owned());
+        }
+        for view in &self.views {
+            let name = &view.name;
+            if name.is_empty()
+                || !name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            {
+                return Err(format!(
+                    "view name `{name}` may only use letters, digits, `-` and `_`"
+                ));
+            }
+            if view.position == 0 {
+                return Err(format!("{name}: positions count from 1"));
+            }
+            // Written so that a missing number, NaN, fails too.
+            if !(view.seconds > 0.0 && view.seconds <= 60.0) {
+                return Err(format!("{name}: seconds must be above 0 and at most 60"));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize)]
@@ -339,6 +404,48 @@ mod tests {
             }),
             r#"{"kind":"beats","beats":[{"kind":"hold","seconds":2.0}]}"#
         );
+    }
+
+    fn views(model_id: &str) -> ViewList {
+        serde_json::from_str(&format!(
+            r#"{{"model_id":"{model_id}","views":[
+                {{"name":"pantry","position":40,"from":72,"to":96,"seconds":3}}]}}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn views_serialize_as_the_sidecar_reads_them() {
+        let route = Route::Views {
+            views: views("TpHDzFKGCGi").views,
+        };
+        assert_eq!(
+            serde_json::to_string(&route).unwrap(),
+            r#"{"kind":"views","views":[{"name":"pantry","position":40,"from":72.0,"to":96.0,"tilt":0.0,"seconds":3.0}]}"#
+        );
+    }
+
+    #[test]
+    fn views_are_refused_on_another_tour_or_if_they_cannot_be_filmed() {
+        let model = ModelId::new("TpHDzFKGCGi").unwrap();
+        assert_eq!(views("TpHDzFKGCGi").check(&model), Ok(()));
+        assert!(views("SxQL3iGyoDo").check(&model).is_err());
+
+        let broken = |change: fn(&mut View)| {
+            let mut list = views("TpHDzFKGCGi");
+            change(&mut list.views[0]);
+            list.check(&model).is_err()
+        };
+        assert!(broken(|v| v.position = 0));
+        assert!(broken(|v| v.seconds = 0.0));
+        assert!(broken(|v| v.seconds = f32::NAN));
+        // The name becomes a file name.
+        assert!(broken(|v| v.name = "../pantry".to_owned()));
+        assert!(broken(|v| v.name.clear()));
+
+        let mut none = views("TpHDzFKGCGi");
+        none.views.clear();
+        assert!(none.check(&model).is_err());
     }
 
     #[test]

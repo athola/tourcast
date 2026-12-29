@@ -42,8 +42,8 @@ The camera follows the highlight reel the tour's owner made. Playwright drives
 the browser, and the recorder stops the page's clock and draws one frame at a
 time, so the motion is smooth however slow the machine. Nothing in the picture
 is generated or interpolated. Where Matterport's stitching leaves a counter or
-fan blade ragged, `tourcast straighten` puts the edge back using the picture
-beside it; you list the edges. It runs as a Node process that takes a JSON
+fan blade ragged, or a piece of one out of line, `tourcast straighten` puts it
+back using the picture beside it; you list what to mend. It runs as a Node process that takes a JSON
 request and prints a JSON result.
 
 ## Rights
@@ -57,7 +57,8 @@ tourcast build <link> --listing listing.json \
   --rights licensed --licensor "..." --agreement "..."
 ```
 
-A publishable cut follows the tour's highlights. If it has none, pass a camera
+A publishable cut follows the tour's highlights, or views you list for that
+tour with `--views`. If it has none, pass a camera
 path verified for that tour (see `tourcast probe --help`), or accept a guess
 with `--allow-unverified-path`.
 

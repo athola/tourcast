@@ -53,6 +53,10 @@ views and pans. Then drop stops with `--stops`:
 - Keep one shot per room, about 3 seconds, and 15 to 30 seconds in all.
 - Cut empty bedrooms, shelves and repeats. Kitchen, living room, main bedroom
   and main bath earn their place.
+- When asked for the whole home, show every room instead, and expect about a
+  minute. The reel leaves rooms out: list the tour's room labels, film the
+  missing ones with `--views` (see `matterport-capture`), and check the video
+  against the list. Say which rooms the scan could not show.
 - Cut straight from shot to shot. The recorder drops Matterport's own fades.
 
 - `--stops` keeps whole stops. If a pan ends behind a wall, trim it with ffmpeg.
@@ -96,6 +100,17 @@ tourcast straighten --footage out/footage.mp4 --edges edges.json \
   line. Use it against plain ceiling or wall. Across anything with a pattern or
   a post, the mirror image shows.
 - `hard_ends` repairs right up to both ends, for an edge that meets a corner.
+- `slides`, beside `edges`, puts back a piece the scan left out of line, such as
+  one length of a window bar. Straightening cannot: across a gap that wide the
+  mirror image shows. The piece moves whole and the picture on each side
+  stretches or closes up, so boards that cross it stay joined. Slides are made
+  before edges, which then tidy the joins:
+  `{"name": "bar, left", "key": 60, "from": [504, 2146], "to": [531, 2147], "depth": 26, "by": [45, 44], "room": 75}`.
+  `from` and `to` are its upper (or left) side, `depth` its thickness, `by` how
+  far each end moves down (or right), and `room`, which must be more than `by`,
+  how much picture on each side gives way.
+- Keep repairs clear of Matterport's logo. It stays still while the room turns,
+  so a repair beside it smears it. Film the view again at another tilt instead.
 - `fov_degrees`, beside `shots`, is the vertical field of view. It defaults to
   75, which is what Showcase uses.
 
@@ -131,8 +146,8 @@ file; do not reopen the tour to try another edit.
 
 ## Where this comes from
 
-Tested here: frame stepping, fades, the reel's controls, straightening (on one
-tour). Read in the source:
+Tested here: frame stepping, fades, the reel's controls, views, straightening
+(on one tour). Read in the source:
 [timecut](https://github.com/tungs/timecut),
 [Matterport's terms](https://matterport.com/terms-of-use),
 [AB 723](https://legiscan.com/CA/text/AB723/),
