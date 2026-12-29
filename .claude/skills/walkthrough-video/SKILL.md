@@ -50,9 +50,15 @@ Default to the owner's highlight reel. Someone who knows the house picked those
 views and pans. Then drop stops with `--stops`:
 
 - Open on the strongest bright room, not the address or a title.
-- End on the shot people should remember, such as the fireplace or kitchen, even
-  if it breaks the walking order. Never end on a closet, hallway or laundry.
-  Check the last frame: some pans finish on a blank wall.
+- Tell a visual story: the camera should seem to walk through the house. Arrive,
+  see the living areas, then the other rooms, then the main suite. Each cut goes
+  to a room next door or one just glimpsed. Never jump back across the house,
+  such as from the main bath to the living room, for the sake of an ending.
+- End on a compelling scene that the walk reaches by itself. The main suite
+  usually gives one: bedroom, closet, then bath, finishing on the tub. Never end
+  on a closet, hallway or laundry.
+- Give the last shot a second longer, and choose a pan that arrives at its
+  subject. Check its last frame: some pans finish on a blank wall.
 - Keep one shot per room, about 3 seconds, and 15 to 30 seconds in all.
 - Cut empty bedrooms, shelves and repeats. Kitchen, living room, main bedroom
   and main bath earn their place.
