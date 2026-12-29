@@ -37,7 +37,31 @@ pub struct Shot {
     pub first: usize,
     /// Last frame, included.
     pub last: usize,
+    /// Moved first, so an edge can run across a piece once it is in place.
+    #[serde(default)]
+    pub slides: Vec<Slide>,
+    #[serde(default)]
     pub edges: Vec<Edge>,
+}
+
+/// A piece of something straight that the stitching left out of line, such as
+/// one length of a window bar. It slides back whole; the picture on each side
+/// stretches or closes up to suit, so lines that cross it stay joined.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Slide {
+    pub name: String,
+    /// The frame `from` and `to` were read from.
+    pub key: usize,
+    /// Pixel at each end of the piece's upper (or left) side.
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+    /// How thick the piece is, in pixels.
+    pub depth: f64,
+    /// How far each end moves down (or right), in pixels.
+    pub by: [f64; 2],
+    /// How much picture on each side gives way. More than `by`.
+    pub room: f64,
 }
 
 /// One edge that is straight, or gently curved, in the real house.
@@ -86,6 +110,144 @@ struct Seam {
 const BLUR: f64 = 5.0;
 /// Half-width of the rebuilt edge, to match the softness of the photo.
 const SOFTNESS: f64 = 2.0;
+
+impl Slide {
+    fn check(&self, key: &Frame) -> Result<(), VideoError> {
+        let bad = |why: &str| {
+            Err(VideoError::Straighten(format!(
+                "slide `{}` {why}",
+                self.name
+            )))
+        };
+        let inside = |p: &Point| {
+            (0.0..key.width as f64).contains(&p[0]) && (0.0..key.height as f64).contains(&p[1])
+        };
+        if !self.corners().iter().all(inside) {
+            return bad("needs picture from outside its key frame");
+        }
+        if self.length() < 1.0 || self.depth <= 0.0 {
+            return bad("has no length or no depth");
+        }
+        if self.by.iter().any(|by| by.abs() >= self.room) {
+            return bad("moves further than its room");
+        }
+        Ok(())
+    }
+
+    fn steep(&self) -> bool {
+        (self.to[1] - self.from[1]).abs() > (self.to[0] - self.from[0]).abs()
+    }
+
+    fn length(&self) -> f64 {
+        let axis = usize::from(self.steep());
+        (self.to[axis] - self.from[axis]).abs()
+    }
+
+    /// Where a key-frame point should take its picture from, if it changes.
+    fn source(&self, p: Point) -> Option<Point> {
+        let (along, across) = if self.steep() { (1, 0) } else { (0, 1) };
+        let t = (p[along] - self.from[along]) / (self.to[along] - self.from[along]);
+        if !(0.0..=1.0).contains(&t) {
+            return None;
+        }
+        let between = |a: f64, b: f64| a + (b - a) * t;
+        let side = between(self.from[across], self.to[across]);
+        let by = between(self.by[0], self.by[1]);
+        let n = p[across] - side;
+        let end = self.depth + self.room;
+        if !(-self.room..=end).contains(&n) {
+            return None;
+        }
+        let from = if n < by {
+            (n + self.room) * self.room / (self.room + by) - self.room
+        } else if n <= by + self.depth {
+            n - by
+        } else {
+            end - (end - n) * self.room / (self.room - by)
+        };
+        let mut source = p;
+        source[across] = side + from;
+        Some(source)
+    }
+
+    /// Key-frame corners of everything it can touch.
+    fn corners(&self) -> [Point; 4] {
+        let across = usize::from(!self.steep());
+        let shifted = |mut p: Point, by: f64| {
+            p[across] += by;
+            p
+        };
+        let end = self.depth + self.room;
+        [
+            shifted(self.from, -self.room),
+            shifted(self.to, -self.room),
+            shifted(self.from, end),
+            shifted(self.to, end),
+        ]
+    }
+}
+
+/// One repair, ready to be made in any frame of its shot.
+enum Fix {
+    Slide(Slide),
+    Seam(Seam),
+}
+
+impl Fix {
+    /// `turn` takes key-frame points to this frame.
+    fn apply(&self, frame: &mut Frame, camera: &Camera, turn: &Mat3) {
+        match self {
+            Self::Slide(slide) => redraw(frame, camera, turn, slide.corners(), |source, p, _| {
+                Some(source.sample(camera.turn(turn, slide.source(p)?)))
+            }),
+            Self::Seam(seam) => redraw(frame, camera, turn, seam.corners(), |source, p, old| {
+                let fix = seam.repair(p)?;
+                let low = source.sample(camera.turn(turn, fix.low));
+                let high = source.sample(camera.turn(turn, fix.high));
+                Some([0, 1, 2].map(|c| {
+                    let new = low[c] * (1.0 - fix.mix) + high[c] * fix.mix;
+                    old[c] + (new - old[c]) * fix.alpha
+                }))
+            }),
+        }
+    }
+}
+
+/// Redraw the part of `frame` within `corners`, which are key-frame points.
+/// `paint` gets the frame as it was, a key-frame point and the colour there.
+fn redraw(
+    frame: &mut Frame,
+    camera: &Camera,
+    turn: &Mat3,
+    corners: [Point; 4],
+    paint: impl Fn(&Frame, Point, [f64; 3]) -> Option<[f64; 3]>,
+) {
+    let corners = corners.map(|p| camera.turn(turn, p));
+    let bound = |axis: usize, size: usize| {
+        let v = corners.map(|p| p[axis]);
+        let low = v.iter().copied().fold(f64::INFINITY, f64::min) - 2.0;
+        let high = v.iter().copied().fold(f64::NEG_INFINITY, f64::max) + 2.0;
+        low.clamp(0.0, size as f64) as usize..high.clamp(0.0, size as f64) as usize
+    };
+    let (columns, rows) = (bound(0, frame.width), bound(1, frame.height));
+    if columns.is_empty() || rows.is_empty() {
+        return;
+    }
+    let source = frame.clone();
+    let back = transpose(turn);
+    for y in rows {
+        for x in columns.clone() {
+            let i = (y * source.width + x) * 3;
+            let old = [0, 1, 2].map(|c| f64::from(source.data[i + c]));
+            let p = camera.turn(&back, [x as f64, y as f64]);
+            if let Some(new) = paint(&source, p, old) {
+                for (c, new) in new.into_iter().enumerate() {
+                    frame.data[i + c] = new.round() as u8;
+                }
+            }
+        }
+    }
+}
 
 struct Repair {
     low: Point,
@@ -319,38 +481,6 @@ impl Seam {
         ]
         .map(|[s, n]| if self.steep { [n, s] } else { [s, n] })
     }
-
-    /// `turn` takes key-frame points to this frame.
-    fn apply(&self, frame: &mut Frame, camera: &Camera, turn: &Mat3) {
-        let corners = self.corners().map(|p| camera.turn(turn, p));
-        let bound = |axis: usize, size: usize| {
-            let v = corners.map(|p| p[axis]);
-            let low = v.iter().copied().fold(f64::INFINITY, f64::min) - 2.0;
-            let high = v.iter().copied().fold(f64::NEG_INFINITY, f64::max) + 2.0;
-            low.clamp(0.0, size as f64) as usize..high.clamp(0.0, size as f64) as usize
-        };
-        let (columns, rows) = (bound(0, frame.width), bound(1, frame.height));
-        if columns.is_empty() || rows.is_empty() {
-            return;
-        }
-        let source = frame.clone();
-        let back = transpose(turn);
-        for y in rows {
-            for x in columns.clone() {
-                let Some(fix) = self.repair(camera.turn(&back, [x as f64, y as f64])) else {
-                    continue;
-                };
-                let low = source.sample(camera.turn(turn, fix.low));
-                let high = source.sample(camera.turn(turn, fix.high));
-                let i = (y * source.width + x) * 3;
-                for c in 0..3 {
-                    let new = low[c] * (1.0 - fix.mix) + high[c] * fix.mix;
-                    let old = f64::from(source.data[i + c]);
-                    frame.data[i + c] = (old + (new - old) * fix.alpha).round() as u8;
-                }
-            }
-        }
-    }
 }
 
 /// The offset from `guess` at which the picture changes from one side to the
@@ -515,9 +645,9 @@ pub fn straighten(footage: &Utf8Path, plan: &Plan, out: &Utf8Path) -> Result<(),
     finish(child, "read the footage")?;
     let gray = |i: usize| Gray::from_bytes(half.0, half.1, &small[i]);
 
-    // For each frame, the edges it shows and how far it is turned from their key.
+    // For each frame, the repairs it needs and how far it is turned from their key.
     let mut work: Vec<Vec<(usize, Mat3)>> = vec![Vec::new(); small.len()];
-    let mut seams = Vec::new();
+    let mut fixes = Vec::new();
     for shot in &plan.shots {
         if shot.first > shot.last || shot.last >= small.len() {
             return Err(VideoError::Straighten(format!(
@@ -528,29 +658,30 @@ pub fn straighten(footage: &Utf8Path, plan: &Plan, out: &Utf8Path) -> Result<(),
             )));
         }
         let mut keys: Vec<(usize, Vec<Mat3>, Frame)> = Vec::new();
-        for edge in &shot.edges {
-            if !(shot.first..=shot.last).contains(&edge.key) {
+        let slides = shot.slides.iter().map(|s| (&s.name, s.key, Err(s)));
+        let edges = shot.edges.iter().map(|e| (&e.name, e.key, Ok(e)));
+        for (name, frame, repair) in slides.chain(edges) {
+            if !(shot.first..=shot.last).contains(&frame) {
                 return Err(VideoError::Straighten(format!(
-                    "the key frame of edge `{}` is outside its shot",
-                    edge.name
+                    "the key frame of `{name}` is outside its shot"
                 )));
             }
-            let known = keys.iter().position(|k| k.0 == edge.key);
+            let known = keys.iter().position(|k| k.0 == frame);
             let at = match known {
                 Some(at) => at,
                 None => {
-                    let turns = align(&camera, edge.key, shot.first..=shot.last, gray)
+                    let turns = align(&camera, frame, shot.first..=shot.last, gray)
                         .map_err(VideoError::Straighten)?;
-                    let filter = format!("select=eq(n\\,{}),{TO_RGB}", edge.key);
+                    let filter = format!("select=eq(n\\,{}),{TO_RGB}", frame);
                     let mut child = decoder(footage, &filter, "rgb24")?;
                     let mut pipe = child.stdout.take().expect("stdout is piped");
                     let data = next_frame(&mut pipe, width * height * 3)?;
                     finish(child, "read a key frame")?;
                     let data = data.ok_or_else(|| {
-                        VideoError::Straighten(format!("frame {} is missing", edge.key))
+                        VideoError::Straighten(format!("frame {} is missing", frame))
                     })?;
                     keys.push((
-                        edge.key,
+                        frame,
                         turns,
                         Frame {
                             width,
@@ -562,13 +693,19 @@ pub fn straighten(footage: &Utf8Path, plan: &Plan, out: &Utf8Path) -> Result<(),
                 }
             };
             let (_, turns, key) = &mut keys[at];
-            let seam = Seam::measure(edge, key)?;
-            // Edges can meet, so each is measured after the ones before it.
-            seam.apply(key, &camera, &turns[edge.key - shot.first]);
+            let fix = match repair {
+                Ok(edge) => Fix::Seam(Seam::measure(edge, key)?),
+                Err(slide) => {
+                    slide.check(key)?;
+                    Fix::Slide(slide.clone())
+                }
+            };
+            // Repairs can meet, so each is measured after the ones before it.
+            fix.apply(key, &camera, &turns[frame - shot.first]);
             for (i, turn) in turns.iter().enumerate() {
-                work[shot.first + i].push((seams.len(), *turn));
+                work[shot.first + i].push((fixes.len(), *turn));
             }
-            seams.push(seam);
+            fixes.push(fix);
         }
     }
     drop(small);
@@ -601,10 +738,10 @@ pub fn straighten(footage: &Utf8Path, plan: &Plan, out: &Utf8Path) -> Result<(),
         }
         std::thread::scope(|scope| {
             for (frame, jobs) in loaded.iter_mut().zip(batch) {
-                let (seams, camera) = (&seams, &camera);
+                let (fixes, camera) = (&fixes, &camera);
                 scope.spawn(move || {
-                    for (seam, turn) in jobs {
-                        seams[*seam].apply(frame, camera, turn);
+                    for (fix, turn) in jobs {
+                        fixes[*fix].apply(frame, camera, turn);
                     }
                 });
             }
@@ -684,7 +821,7 @@ mod tests {
     #[test]
     fn a_bitten_edge_comes_out_straight_in_every_frame() {
         let camera = Camera::new(400, 300, 75.0);
-        let seam = Seam::measure(&edge(), &picture(&camera, &IDENTITY)).unwrap();
+        let seam = Fix::Seam(Seam::measure(&edge(), &picture(&camera, &IDENTITY)).unwrap());
         for turn in [IDENTITY, turned([0.02, -0.12, 0.01])] {
             let mut frame = picture(&camera, &turn);
             assert!(worst(&frame, &camera, &turn) > 4.5);
@@ -705,7 +842,7 @@ mod tests {
         };
         let mut frame = picture(&camera, &IDENTITY);
         assert!(worst(&frame, &camera, &IDENTITY) > 4.5);
-        let seam = Seam::measure(&curve, &frame).unwrap();
+        let seam = Fix::Seam(Seam::measure(&curve, &frame).unwrap());
         seam.apply(&mut frame, &camera, &IDENTITY);
         let worst = worst(&frame, &camera, &IDENTITY);
         assert!(worst < 1.5, "still {worst} pixels out");
@@ -716,7 +853,7 @@ mod tests {
         let camera = Camera::new(400, 300, 75.0);
         let before = picture(&camera, &IDENTITY);
         let mut after = before.clone();
-        let seam = Seam::measure(&edge(), &before).unwrap();
+        let seam = Fix::Seam(Seam::measure(&edge(), &before).unwrap());
         seam.apply(&mut after, &camera, &IDENTITY);
         for y in 0..300 {
             for x in 0..400 {
@@ -726,6 +863,82 @@ mod tests {
                     assert_eq!(before.data[i], after.data[i], "at {x},{y}");
                 }
             }
+        }
+    }
+
+    /// A dark bar 12 pixels thick at y = 150, broken so that the part right of
+    /// x = 200 sits 20 pixels too high, over boards with an upright seam.
+    fn broken_bar(camera: &Camera, turn: &Mat3) -> Frame {
+        let back = transpose(turn);
+        let mut frame = picture(camera, turn);
+        for y in 0..300 {
+            for x in 0..400 {
+                let [x0, y0] = camera.turn(&back, [x as f64, y as f64]);
+                let top = if x0 < 200.0 { 150.0 } else { 130.0 };
+                let bar = (top..top + 12.0).contains(&y0);
+                let seam = (298.0..302.0).contains(&x0);
+                let v = if bar || seam { DARK } else { LIGHT };
+                frame.data[(y * 400 + x) * 3..][..3].fill(v as u8);
+            }
+        }
+        frame
+    }
+
+    fn slide() -> Slide {
+        Slide {
+            name: "bar".into(),
+            key: 0,
+            from: [200.0, 130.0],
+            to: [390.0, 130.0],
+            depth: 12.0,
+            by: [20.0, 20.0],
+            room: 40.0,
+        }
+    }
+
+    #[test]
+    fn a_displaced_piece_slides_back_into_line_in_every_frame() {
+        let camera = Camera::new(400, 300, 75.0);
+        for turn in [IDENTITY, turned([0.02, -0.1, 0.01])] {
+            let mut frame = broken_bar(&camera, &turn);
+            let dark =
+                |frame: &Frame, x: f64, y: f64| frame.sample(camera.turn(&turn, [x, y]))[0] < 120.0;
+            assert!(dark(&frame, 260.0, 136.0) && !dark(&frame, 260.0, 156.0));
+            Fix::Slide(slide()).apply(&mut frame, &camera, &turn);
+            for x in [150.0, 210.0, 260.0, 340.0] {
+                assert!(dark(&frame, x, 156.0), "no bar at {x}");
+                assert!(!dark(&frame, x, 136.0) && !dark(&frame, x, 168.0));
+            }
+            // What crosses the bar stays whole on both sides.
+            for y in (95..225).map(f64::from) {
+                assert!(dark(&frame, 300.0, y), "the seam breaks at {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_slide_that_cannot_be_made_is_refused() {
+        let frame = picture(&Camera::new(400, 300, 75.0), &IDENTITY);
+        assert!(slide().check(&frame).is_ok());
+        for bad in [
+            Slide {
+                room: 20.0,
+                ..slide()
+            },
+            Slide {
+                room: 140.0,
+                ..slide()
+            },
+            Slide {
+                depth: 0.0,
+                ..slide()
+            },
+            Slide {
+                to: [200.0, 130.0],
+                ..slide()
+            },
+        ] {
+            assert!(bad.check(&frame).is_err(), "{bad:?}");
         }
     }
 
