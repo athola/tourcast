@@ -3,20 +3,24 @@
 Turn a Matterport link into social media content: a captured walkthrough,
 branded cards, and cuts sized for landscape, vertical, and square.
 
-## Status: builds, `make check` green
+Recording has been run on one real tour. Matterport's terms prohibit automated
+recording, so read the known gaps in [CLAUDE.md](CLAUDE.md) first.
 
-The workspace compiles and the Rust half of `make check` passes: format,
-clippy with `-D warnings`, both typechecks, and the tests. The TypeScript
-sidecar typechecks and lints.
+## Getting started
 
-What is *not* verified end to end: anything needing `typst`, `ffmpeg`, or a
-display. Those are absent from CI by design — see "Two things to know"
-below and the known gaps in [CLAUDE.md](CLAUDE.md).
+```bash
+make tools          # toolchain, typst, npm deps, chromium
+make tools-report   # what is actually present; ffmpeg is yours to install
+make check          # format, lint, typecheck, test
+make smoke          # render and assemble with real typst and ffmpeg
+make dev            # the web app, with hot reload
+make demo           # the web app without its server, as published at
+                    # https://athola.github.io/tourcast/
 
-Dependency versions are resolved and pinned, with `Cargo.lock` and
-`capture/package-lock.json` committed. The toolchain floats to the newest
-stable, matching CI; it was pinned to 1.82, which cannot build the current
-dependency graph at all.
+cargo run -p tourcast-cli -- --help
+```
+
+Recording needs a display with a GPU behind it. Nothing else does.
 
 ## Architecture
 
@@ -30,59 +34,37 @@ link ──► tourcast-core      parse + validate + job types, wasm-safe
          tourcast-cli        `tourcast` binary
 ```
 
-A capture takes minutes, far past any request timeout, so ingest is
-asynchronous: `start_job` persists a queued record and returns an id, and the
-client polls for status. `tourcast-jobs` owns that; the status types live in
-`tourcast-core` so the browser can render them without pulling in tokio.
+A capture takes minutes, so the web app queues a job, returns an id, and polls
+for status. The job is in the address, so the page can be closed and reopened,
+and the finished video plays and downloads there.
 
-Playwright drives the browser rather than a Rust CDP crate because
-Playwright gives video recording and GPU-page handling out of the box. The
-seam is a JSON contract over stdout, and the sidecar is typechecked in CI.
-
-Typst runs as a CLI subprocess rather than as a library because the
-embedding API churns between releases and pulls the compiler into the
-build. One process spawn per card is not a bottleneck.
-
-## Getting started
-
-```bash
-make tools          # toolchain, cargo-leptos, typst, npm deps, chromium
-make tools-report   # which external binaries are actually present
-make check          # format, lint, typecheck (native + wasm), test
-
-cargo run -p tourcast-cli -- inspect "https://my.matterport.com/show/?m=TpHDzFKGCGi"
-```
-
-## Two things to know before changing anything
-
-**Capture runs headed and cannot run in CI.** Matterport is WebGL; headless
-Chromium falls back to SwiftShader and the footage is unusable. Both the
-sidecar and the Rust wrapper refuse to start without a display, deliberately
-and without an override. `make check` never invokes capture; `make
-capture-smoke` does, and needs a display.
-
-**Typecheck twice.** `make check` runs both, because native and wasm32
-disagree exactly when a native-only crate leaks into `tourcast-core`.
+The camera follows the highlight reel the tour's owner made. Playwright drives
+the browser, and the recorder stops the page's clock and draws one frame at a
+time, so the motion is smooth however slow the machine. Nothing in the picture
+is generated or interpolated. Where Matterport's stitching leaves a counter or
+fan blade ragged, or a piece of one out of line, `tourcast straighten` puts it
+back using the picture beside it; you list what to mend. It runs as a Node process that takes a JSON
+request and prints a JSON result.
 
 ## Rights
 
-A publicly viewable Matterport tour is not licensed for commercial
-republication. Being able to view a space and being allowed to cut its
-footage into marketing content are different things, and only the second
-needs permission from the operator.
+A publicly viewable tour is not licensed for commercial republication. Every
+cut is a watermarked preview unless you say on what basis you are publishing:
 
-This is enforced rather than requested. Every job carries a
-`tourcast_core::Attestation` — `Owner`, `Licensed`, or `PreviewOnly`.
-`PreviewOnly` is the default and the restrictive option; both the web form
-and `tourcast build --rights` fall back to it rather than to a permissive
-one, and it burns a watermark into the final cut so an unlicensed version
-cannot be mistaken for a publishable one after it leaves the pipeline.
+```bash
+tourcast build <link> --listing listing.json --rights owner
+tourcast build <link> --listing listing.json \
+  --rights licensed --licensor "..." --agreement "..."
+```
 
-For tours you do not own, get written permission before shipping content
-built from them, and record it with `--rights licensed --licensor ...
---agreement ...`.
+A publishable cut follows the tour's highlights, or views you list for that
+tour with `--views`. If it has none, pass a camera
+path verified for that tour (see `tourcast probe --help`), or accept a guess
+with `--allow-unverified-path`.
+
+For tours you do not own, get written permission first.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). The licence covers this software, not the tours
-you point it at.
+MIT. See [LICENSE](LICENSE). It covers this software, not the tours you point
+it at.

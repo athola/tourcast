@@ -1337,7 +1337,7 @@ dependencies = [
  "tachys",
  "tokio",
  "tower",
- "tower-http 0.6.11",
+ "tower-http",
 ]
 
 [[package]]
@@ -2095,7 +2095,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower",
- "tower-http 0.6.11",
+ "tower-http",
  "tower-service",
  "url",
  "wasm-bindgen",
@@ -2859,7 +2859,6 @@ dependencies = [
 name = "tourcast-capture"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "camino",
  "reqwest",
  "serde",
@@ -2877,13 +2876,13 @@ dependencies = [
  "anyhow",
  "camino",
  "clap",
+ "serde",
  "serde_json",
  "tokio",
  "tourcast-capture",
  "tourcast-core",
  "tourcast-render",
  "tourcast-video",
- "tracing",
  "tracing-subscriber",
 ]
 
@@ -2902,7 +2901,6 @@ name = "tourcast-jobs"
 version = "0.1.0"
 dependencies = [
  "camino",
- "serde",
  "serde_json",
  "thiserror 2.0.20",
  "tokio",
@@ -2918,28 +2916,22 @@ dependencies = [
 name = "tourcast-render"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "camino",
- "serde",
  "serde_json",
  "thiserror 2.0.20",
  "tokio",
  "tourcast-core",
- "tracing",
 ]
 
 [[package]]
 name = "tourcast-video"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "camino",
  "serde",
- "serde_json",
  "thiserror 2.0.20",
  "tokio",
  "tourcast-core",
- "tracing",
 ]
 
 [[package]]
@@ -2949,20 +2941,19 @@ dependencies = [
  "axum",
  "camino",
  "console_error_panic_hook",
+ "js-sys",
  "leptos",
  "leptos_axum",
- "leptos_router",
  "serde",
+ "serde_json",
  "tokio",
- "tourcast-capture",
  "tourcast-core",
  "tourcast-jobs",
- "tourcast-render",
- "tourcast-video",
- "tower-http 0.7.1",
+ "tower-http",
  "tracing",
  "tracing-subscriber",
  "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -3006,32 +2997,6 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "url",
-]
-
-[[package]]
-name = "tower-http"
-version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08a05a66a4fdd61cbbe0a1d755ffe0ca6aba159dd4820936a0ff8a8278245b9c"
-dependencies = [
- "bitflags",
- "bytes",
- "futures-core",
- "futures-util",
- "http",
- "http-body",
- "http-body-util",
- "http-range-header",
- "httpdate",
- "mime",
- "mime_guess",
- "percent-encoding",
- "pin-project-lite",
- "tokio",
- "tokio-util",
- "tower-layer",
- "tower-service",
- "tracing",
 ]
 
 [[package]]

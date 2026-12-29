@@ -1,28 +1,10 @@
 # Voiceover — KB-3251 Odessa (Matterport `TpHDzFKGCGi`)
 
-Two scripts. **Demo** is readable today. **Walked** is the better one, and
-needs someone to open the tour first.
-
-Both run ~40s against `default_walkthrough()`, plus a 6s end card, so the
-finished cut is about 46s. Timecodes are offsets into the finished cut, so
-0:00 is the first frame of the camera path.
-
-## How these are written
-
-Short declarative lines. Numbers first. No adjective a viewer cannot check
-against what is on screen. The silences are deliberate — narration over every
-second of a moving camera is what makes a walkthrough feel like an advert
-instead of a tour. Roughly half of each script is silence, and lines land on
-the holds in the camera path, not on the moves.
-
----
+Two scripts, timed to the built-in camera path (about 40s) plus a 6s end card.
+Times are offsets into the finished cut. **Demo** can be read today. **Walked**
+is better, but needs someone to watch the footage first.
 
 ## Demo script
-
-Every line here is checkable. The specifications come from
-`assets/listing.example.json`; the dealer lines come from Longview Home
-Center's own site. Nothing asserts anything about a room, because nobody on
-this side has opened the tour.
 
 | In | Out | Line |
 |---|---|---|
@@ -35,22 +17,20 @@ this side has opened the tour.
 | 0:36.1 | 0:39.0 | Come walk it in person. |
 | 0:40.4 | 0:45.6 | Longview Home Center, South Eastman Road. Jareth Guerra: nine oh three, two one two, fourteen forty. |
 
-**Confirm the four dealer lines before you record.** Financing, in-house
-programs, trade-ins and customisation were read off longviewhomecenter.com
-through a search index rather than from the page directly, so they are
-second-hand. You will know in a second whether they are still accurate; I
-cannot.
+No line describes a room, because nobody has opened the tour from this side.
+The specifications are in `assets/listing.example.json`.
 
-The hold at 0:30.0–0:32.5 is deliberately silent. It is the last long pause
-before the closing line, and a beat of nothing there makes the call to action
-land harder than another fact would.
+**Confirm these four before recording:** the floor plan, financing, in-house
+and trade-in lines. They came from search results about longviewhomecenter.com,
+not from the site itself.
+
+The silence from 0:28 to 0:36 is deliberate. It sets up the closing line.
 
 ## Walked script
 
-Replaces four dealer lines with what is actually on screen. **Do not record
-any of these until you have watched the capture** — they are written from the
-spec sheet and the plan size, not from the footage. A walkthrough that
-narrates the wrong room is worse than one that says nothing.
+These replace the four dealer lines and "Come walk it in person". **Do not record them until you have
+watched the capture.** They are guesses from the spec sheet, and narrating the
+wrong room is worse than saying nothing.
 
 | In | Out | Line |
 |---|---|---|
@@ -61,74 +41,20 @@ narrates the wrong room is worse than one that says nothing.
 | 0:30.2 | 0:32.3 | ⚠ Three bedrooms on this end. |
 | 0:36.1 | 0:39.7 | ⚠ Master suite sits on its own end. |
 
-Lines 1, 2 and the closing line are unchanged from the demo script.
+The first two lines and the closing one are unchanged. The captions would need
+regenerating to match.
 
 ## Captions
 
-`TpHDzFKGCGi.captions.srt` matches the **demo** script and covers the
-walkthrough only. The closing line is spoken over the end card but is
-deliberately not captioned: the card already carries the company, road and
-phone number in far larger type, and a burned-in caption lands on top of the
-agent block. Checked by rendering the seam, not by reading the timings.
+`TpHDzFKGCGi.captions.srt` matches the demo script. The closing line over the
+end card is not captioned, because the card already shows those details and a
+caption would cover them. "Floor plan and finishes are yours to pick" stays up
+0.6s past the audio so there is time to read it.
 
-If you record the walked script instead, the SRT needs regenerating to match.
+## Delivery
 
-One caption holds slightly longer than its spoken line: "Floor plan and
-finishes are yours to pick" stays up until 0:13.6 against a line that ends at
-0:13.0. At the spoken length it would have run at 21 characters per second,
-past what is comfortable to read. Letting a caption trail the audio by a beat
-is normal practice and better than paraphrasing the speech, which is what a
-caption is supposed to reproduce.
-
-## What has actually been verified
-
-The tour itself has **never been opened**. Not once, from this side. The
-Matterport host is refused by this environment's network policy and there is
-no GPU here, so no capture and no metadata fetch is possible. Every claim
-below is therefore sourced from somewhere other than the footage, and is
-labelled with which.
-
-**Independently corroborated.** The model id `TpHDzFKGCGi` parses from the
-link; `tourcast inspect` produces it and the capture URL offline. The
-specifications — 4 bed, 3 bath, 2,340 sq ft, 32x82, built by Kabco — are
-confirmed by Kabco Builders' own model page and by five unrelated dealer
-listings, which also add that it is a two-section Ranch in the KB 32' Platinum
-Doubles series. The dealer contact details are confirmed by Longview Home
-Center's site, their Chamber of Commerce listing and their social profiles.
-
-**Model-level only, not this unit.** Manufacturer listings describe standard
-kitchen and utility fittings for the KB-3251 — stainless sink, electric range,
-dishwasher, oak raised-panel cabinets, cabinets over the washer and dryer.
-These are deliberately **not** in the script. They describe the model as
-built, and this dealer sells the plan with customisable finishes, so the unit
-in the tour may differ. Confirm against the footage before any of it is said
-aloud.
-
-**Not verified at all.** Anything about the tour: which room the camera enters
-first, what order the rooms come in, how the space is staged, what the
-finishes actually are in this unit. That is why the demo script asserts no
-room content and why `default_walkthrough_provenance()` still returns
-`Provenance::Unverified`.
-
-The one room-adjacent line in the demo script is "four bedrooms, three baths",
-which is a count off the spec sheet rather than a claim about what is on
-screen, and it is corroborated by the manufacturer.
-
-## Delivery notes
-
-- Read the phone number in digit pairs, not as a single number. It is the one
-  line a viewer may need to write down, so it gets the slowest pace.
-- "Twenty-three forty" rather than "two thousand three hundred and forty".
-  The short form is how the number is said on a lot.
-- Do not lift the pitch at the end of the spec lines. They are facts, not
-  offers.
-- "FHA, VA, or conventional" is a list a buyer is listening for. Put a real
-  pause between each one rather than running them together.
-- Leave the last line dry. No music swell under the phone number; it is the
-  one thing that has to be intelligible on a phone speaker.
-
-## Length
-
-The demo script is 63 words across about 40 seconds. That is well under a
-conversational 150 wpm, and deliberately so: the camera is moving for roughly
-half the runtime.
+- Read the phone number in pairs, slowly. It is the one line a viewer may write
+  down. No music under it.
+- "Twenty-three forty", not "two thousand three hundred and forty".
+- Keep the spec lines flat. They are facts, not offers.
+- Pause between "FHA", "VA" and "conventional".

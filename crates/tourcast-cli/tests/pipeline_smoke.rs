@@ -1,318 +1,180 @@
-//! End-to-end smoke test for the half of the pipeline that does not need a GPU.
+//! Everything after capture, against real typst and ffmpeg.
 //!
-//! Capture cannot run here or in CI: Matterport is WebGL and a headless or
-//! GPU-less host renders through SwiftShader. Everything *downstream* of
-//! capture can be exercised though, and until this existed it never was —
-//! `tourcast-render` and `tourcast-video` were covered only by unit tests over
-//! the strings they build, which cannot tell you that typst rejects a template
-//! or that an ffmpeg filter graph is malformed.
-//!
-//! So this renders a real card with typst, synthesizes a stand-in clip with
-//! ffmpeg, assembles the two, and probes the result. Three defects were found
-//! the first time it was run by hand: an untrimmed warmup, captions sized from
-//! the wrong canvas, and captions colliding with the end card.
-//!
-//! Requires `typst` and `ffmpeg`. Ignored by default so `cargo test` stays
-//! runnable without them; `make smoke` runs it, and CI runs `make smoke`.
+//! Ignored by default so `cargo test` runs without those binaries. `make smoke`
+//! runs it, in CI too.
 
-use std::path::Path;
 use std::process::Command;
 
-use camino::Utf8PathBuf;
-use tourcast_core::{Aspect, Attestation, Listing};
+use camino::Utf8Path;
+use tourcast_core::{Aspect, Listing};
+use tourcast_render::Card;
+use tourcast_video::AssembleRequest;
 
-/// Seconds of stand-in "load and warmup" before the stand-in camera path.
+/// Seconds of stand-in warmup, then of stand-in camera path.
 const WARMUP: f32 = 6.0;
-/// Seconds of stand-in camera path.
 const PATH_SECONDS: f32 = 8.0;
-/// Seconds the end card holds.
 const END_CARD: f32 = 3.0;
 
-fn workspace_root() -> Utf8PathBuf {
-    // CARGO_MANIFEST_DIR is crates/tourcast-cli.
-    Utf8PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(|p| p.parent())
-        .expect("crate lives two levels below the workspace root")
-        .to_owned()
+/// Run from the workspace root, as the templates' paths expect.
+fn setup() -> (Listing, &'static Utf8Path) {
+    std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
+    let out_dir = Utf8Path::new("out/smoke");
+    std::fs::create_dir_all(out_dir).unwrap();
+    let listing = std::fs::read("assets/listing.example.json").unwrap();
+    (serde_json::from_slice(&listing).unwrap(), out_dir)
 }
 
-fn require(binary: &str) {
-    let found = Command::new(binary).arg("-version").output().is_ok()
-        || Command::new(binary).arg("--version").output().is_ok();
-    assert!(found, "{binary} is required by this test; see `make tools`");
+fn run(command: &mut Command) -> Vec<u8> {
+    let output = command.output().expect("run `make tools` first");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
 }
 
-fn probe(path: &Path) -> (u32, u32, f32) {
-    let out = Command::new("ffprobe")
-        .args([
-            "-v",
-            "quiet",
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-        ])
-        .arg(path)
-        .output()
-        .expect("ffprobe runs");
-    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("ffprobe emits json");
-    let stream = json["streams"]
-        .as_array()
-        .expect("streams")
-        .iter()
-        .find(|s| s["codec_type"] == "video")
-        .expect("a video stream");
-    let duration: f32 = json["format"]["duration"]
-        .as_str()
-        .expect("duration")
-        .parse()
-        .expect("duration parses");
+/// Width, height and duration of a video.
+fn probe(path: &Utf8Path) -> (u32, u32, f32) {
+    let out = run(Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v:0", "-of", "json"])
+        .args(["-show_entries", "stream=width,height:format=duration"])
+        .arg(path));
+    let json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let stream = &json["streams"][0];
+    let duration = json["format"]["duration"].as_str().unwrap();
     (
         stream["width"].as_u64().unwrap() as u32,
         stream["height"].as_u64().unwrap() as u32,
-        duration,
+        duration.parse().unwrap(),
     )
 }
 
-/// A clip standing in for captured footage: a warmup segment, then a "path"
-/// segment, so the head trim can be checked for having removed the right part.
-fn synthesize_footage(out: &Utf8PathBuf, aspect: Aspect) {
+/// The first frame as raw RGB.
+fn first_frame(path: &Utf8Path) -> Vec<u8> {
+    run(Command::new("ffmpeg")
+        .args(["-v", "error", "-i", path.as_str(), "-frames:v", "1"])
+        .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]))
+}
+
+fn png_dimensions(path: &Utf8Path) -> (u32, u32) {
+    let bytes = std::fs::read(path).unwrap();
+    assert!(bytes.starts_with(b"\x89PNG"), "not a png");
+    let at = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap());
+    (at(16), at(20))
+}
+
+/// A clip that is blue for the warmup and orange for the camera path, so a cut
+/// shows whether the right part was trimmed.
+fn synthesize_footage(out: &Utf8Path, aspect: Aspect) {
     let (w, h) = aspect.dimensions();
     let total = WARMUP + PATH_SECONDS;
-    let status = Command::new("ffmpeg")
-        .args(["-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi"])
-        .arg("-i")
+    run(Command::new("ffmpeg")
+        .args(["-y", "-v", "error", "-f", "lavfi", "-i"])
         .arg(format!("color=c=0x102030:s={w}x{h}:d={total}:r=30"))
         .arg("-vf")
-        // A band that only appears after the warmup. If the trim is wrong the
-        // assembled cut opens on the wrong colour.
         .arg(format!(
-            "drawbox=x=0:y=0:w=iw:h=ih:color=0x884400@1.0:t=fill:enable='gte(t,{WARMUP})'"
+            "drawbox=w=iw:h=ih:color=0x884400:t=fill:enable='gte(t,{WARMUP})'"
         ))
         .args(["-c:v", "libx264", "-pix_fmt", "yuv420p"])
-        .arg(out.as_str())
-        .status()
-        .expect("ffmpeg runs");
-    assert!(status.success(), "stand-in footage was not produced");
+        .arg(out));
 }
 
 #[tokio::test]
 #[ignore = "needs typst and ffmpeg; run via `make smoke`"]
-async fn renders_a_card_and_assembles_a_cut() {
-    require("typst");
-    require("ffmpeg");
-
-    let root = workspace_root();
-    // Run from the workspace root: typst resolves the listing JSON against
-    // `--root`, and tourcast-render passes `.`.
-    std::env::set_current_dir(&root).expect("cd to workspace root");
-
-    let out_dir = Utf8PathBuf::from("out/smoke");
-    tokio::fs::create_dir_all(&out_dir).await.expect("mkdir");
-
-    let listing: Listing = serde_json::from_slice(
-        &tokio::fs::read("assets/listing.example.json")
-            .await
-            .expect("example listing is readable"),
-    )
-    .expect("example listing parses");
-
-    // 1. A real typst render. Catches template and data-contract breakage.
+async fn assembles_a_marked_cut_with_and_without_an_end_card() {
+    let (listing, out_dir) = setup();
     let aspect = Aspect::Vertical;
-    let card = out_dir.join("endcard.png");
-    tourcast_render::render(tourcast_render::Card::End, &listing, aspect, &card)
-        .await
-        .expect("end card renders");
-
-    let (cw, ch) = aspect.dimensions();
-    let card_bytes = tokio::fs::read(&card).await.expect("card is readable");
-    let (pw, ph) = png_dimensions(&card_bytes);
-    assert_eq!(
-        (pw, ph),
-        (cw, ch),
-        "card must match the frame exactly; ffmpeg would otherwise scale it silently"
-    );
-
-    // 2. A real ffmpeg assembly, with captions and the preview watermark.
     let footage = out_dir.join("footage.mp4");
     synthesize_footage(&footage, aspect);
 
-    let cut = out_dir.join("cut.mp4");
-    let assembled = tourcast_video::assemble(
-        &tourcast_video::AssembleRequest {
-            footage,
-            end_card: card,
-            end_card_seconds: END_CARD,
-            voiceover: None,
-            captions: Some("assets/TpHDzFKGCGi.captions.srt".into()),
-            aspect,
-            trim_head_seconds: WARMUP,
-            watermark: Attestation::PreviewOnly.requires_watermark(),
-        },
-        &cut,
-    )
-    .await
-    .expect("cut assembles");
-
-    let (w, h, duration) = probe(assembled.as_std_path());
-    assert_eq!((w, h), (cw, ch), "cut must keep the requested aspect");
-
-    let expected = PATH_SECONDS + END_CARD;
-    assert!(
-        (duration - expected).abs() < 1.0,
-        "cut is {duration}s, expected about {expected}s \
-         (head trim of {WARMUP}s plus a {END_CARD}s end card)"
+    let card = out_dir.join("endcard.png");
+    tourcast_render::render(Card::End, &listing, aspect, &card)
+        .await
+        .unwrap();
+    assert_eq!(
+        png_dimensions(&card),
+        aspect.dimensions(),
+        "ffmpeg would scale a mismatched card without complaint"
     );
+
+    for (end_card, seconds) in [(Some(card), PATH_SECONDS + END_CARD), (None, PATH_SECONDS)] {
+        let cut = out_dir.join("cut.mp4");
+        tourcast_video::assemble(
+            &AssembleRequest {
+                footage: footage.clone(),
+                end_card,
+                end_card_seconds: END_CARD,
+                voiceover: None,
+                captions: Some("assets/TpHDzFKGCGi.captions.srt".into()),
+                aspect,
+                trim_head_seconds: WARMUP,
+                watermark: true,
+            },
+            &cut,
+        )
+        .await
+        .unwrap();
+
+        let (w, h, duration) = probe(&cut);
+        assert_eq!((w, h), aspect.dimensions());
+        assert!(
+            (duration - seconds).abs() < 0.5,
+            "cut is {duration}s, expected {seconds}s"
+        );
+
+        let pixels = first_frame(&cut);
+        assert!(pixels[0] > pixels[2], "the cut opens on the warmup");
+        // The watermark is the only thing across the middle of the first frame.
+        let row = &pixels[(h / 2 * w * 3) as usize..][..(w * 3) as usize];
+        let light = row.chunks(3).filter(|p| p[2] > 100).count();
+        assert!(light > 20, "no watermark on the cut ({light} light pixels)");
+    }
 }
 
-/// Decode a PNG to raw RGB by piping it through ffmpeg.
-///
-/// ffmpeg is already required by this file, so this avoids pulling an image
-/// crate in just to look at a few margin pixels.
-fn decode_rgb(path: &Utf8PathBuf) -> (u32, u32, Vec<u8>) {
-    let bytes = std::fs::read(path.as_std_path()).expect("card is readable");
-    let (w, h) = png_dimensions(&bytes);
-    let out = Command::new("ffmpeg")
-        .args(["-v", "error", "-i"])
-        .arg(path.as_str())
-        .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
-        .output()
-        .expect("ffmpeg decodes the card");
-    assert!(
-        out.stdout.len() as u32 >= w * h * 3,
-        "ffmpeg returned {} bytes for a {w}x{h} image",
-        out.stdout.len()
-    );
-    (w, h, out.stdout)
-}
-
-/// The business card's text must stay inside the safe area.
-///
-/// This is the bug class that has cost the most here. A long value -- an
-/// email, a URL -- has no break opportunity, so Typst does not wrap it: it
-/// runs past its column into whatever sits alongside, or off the card. Three
-/// separate drafts shipped a collision that `make typecheck-typst` was
-/// completely blind to, because the template compiles perfectly either way.
-/// Only the rendered pixels show it.
+/// A long value has no break opportunity, so Typst runs it off the card, or
+/// wraps the line it shares, without an error. Only the pixels show it.
 #[tokio::test]
 #[ignore = "needs typst and ffmpeg; run via `make smoke`"]
-async fn business_card_text_stays_inside_the_safe_area() {
-    require("typst");
-    require("ffmpeg");
-    std::env::set_current_dir(workspace_root()).expect("cd to workspace root");
-
-    let out = Utf8PathBuf::from("out/smoke/business-card.png");
-    tokio::fs::create_dir_all(out.parent().unwrap())
-        .await
-        .expect("mkdir");
-
-    let listing: Listing = serde_json::from_slice(
-        &tokio::fs::read("assets/listing.example.json")
-            .await
-            .expect("example listing is readable"),
-    )
-    .expect("example listing parses");
-
-    tourcast_render::render(
-        tourcast_render::Card::Business,
-        &listing,
-        Aspect::Landscape,
-        &out,
-    )
-    .await
-    .expect("business card renders");
-
-    let (w, h, rgb) = decode_rgb(&out);
-
-    // 0.125in bleed plus 0.125in inside the trim, at 300ppi.
-    const SAFE_PX: u32 = 75;
-    // Glyphs overhang their layout box by a fraction of a point of side
-    // bearing. That is normal typography, not overflow, and it still leaves
-    // about 8pt of clearance from the trim line -- guillotines wander by
-    // roughly 4.5pt.
-    const TOLERANCE_PX: u32 = 9;
-    // The masthead band and its keyline run to the page edge deliberately, so
-    // only the area below them is checked.
+async fn business_card_text_fits() {
+    /// 0.25in at 300ppi, less a little for glyph side bearing.
+    const SAFE_PX: u32 = 75 - 9;
+    /// The masthead bleeds to the edge deliberately; look below it.
     const BELOW_BAND_PX: u32 = 200;
+    /// One 6.5pt line is about 27px tall.
+    const ONE_LINE_MAX_PX: usize = 40;
 
+    let (listing, out_dir) = setup();
+    let card = out_dir.join("business-card.png");
+    tourcast_render::render(Card::Business, &listing, Aspect::Landscape, &card)
+        .await
+        .unwrap();
+
+    let (w, h) = png_dimensions(&card);
+    let rgb = first_frame(&card);
     let inked = |x: u32, y: u32| {
         let i = ((y * w + x) * 3) as usize;
-        let (r, g, b) = (rgb[i] as u32, rgb[i + 1] as u32, rgb[i + 2] as u32);
-        r + g + b < 600
+        rgb[i..i + 3].iter().map(|&c| u32::from(c)).sum::<u32>() < 600
     };
 
-    let limit = SAFE_PX - TOLERANCE_PX;
-    let mut worst: Option<(u32, u32)> = None;
     for y in BELOW_BAND_PX..h {
-        for x in (0..limit).chain((w - limit)..w) {
-            if inked(x, y) {
-                worst = Some((x, y));
-            }
+        for x in (0..SAFE_PX).chain(w - SAFE_PX..w) {
+            assert!(
+                !inked(x, y),
+                "text reaches ({x}, {y}), outside the safe area"
+            );
         }
     }
 
+    // The block has no leading, so a wrapped last line shows as one taller band.
+    let last_line = (BELOW_BAND_PX..h)
+        .rev()
+        .map(|y| (SAFE_PX..w - SAFE_PX).any(|x| inked(x, y)))
+        .skip_while(|inked| !inked)
+        .take_while(|inked| *inked)
+        .count();
     assert!(
-        worst.is_none(),
-        "card text reaches {:?}, outside the {SAFE_PX}px safe area. A long \
-         address, email or URL has overflowed: give it a wider cell or its own \
-         row rather than shrinking it below about 6.5pt.",
-        worst.unwrap()
+        (1..=ONE_LINE_MAX_PX).contains(&last_line),
+        "the address and website no longer share a line: it is {last_line}px tall"
     );
-
-    // The last line of the card is the address and the website sharing a row.
-    // Measured, because the failure is silent in both directions -- in a fixed
-    // cell an over-long value overflows its neighbour, and across a break
-    // opportunity it quietly wraps instead. The safe-area check above catches
-    // the first; this catches the second.
-    let mut bands: Vec<(u32, u32)> = Vec::new();
-    let mut start: Option<u32> = None;
-    for y in BELOW_BAND_PX..h {
-        let row_has_ink = (limit..(w - limit)).any(|x| inked(x, y));
-        match (row_has_ink, start) {
-            (true, None) => start = Some(y),
-            (false, Some(s)) => {
-                bands.push((s, y));
-                start = None;
-            }
-            _ => {}
-        }
-    }
-    if let Some(s) = start {
-        bands.push((s, h));
-    }
-
-    // Every text band below the masthead, not a fixed window. An earlier
-    // version scanned from 55% down the card and counted an exact number of
-    // lines, which broke the moment the type changed and the job title drifted
-    // into the window -- the test failed on a card that was perfectly fine.
-    assert!(
-        bands.len() >= 3,
-        "expected at least the name, phone, email and contact lines below the \
-         masthead, found {} text bands",
-        bands.len()
-    );
-
-    // Height, not count. The block sets `leading: 0`, so a wrapped pair has no
-    // blank row between its two lines and merges into a single band: it is
-    // twice as tall, not twice as many. One 6.5pt line is about 27px at
-    // 300ppi, so two would be past 50.
-    const ONE_LINE_MAX_PX: u32 = 40;
-    let last = bands.last().copied().expect("checked non-empty above");
-    let last_height = last.1 - last.0;
-    assert!(
-        last_height <= ONE_LINE_MAX_PX,
-        "the address and website are no longer on one line: that band is \
-         {last_height}px tall, and a single line at this size is about 27px. \
-         Together they need roughly 212pt at 6.5pt and the content area is \
-         234pt -- reduce their size or shorten a value."
-    );
-}
-
-/// Width and height from a PNG header, so the test does not need an image crate.
-fn png_dimensions(bytes: &[u8]) -> (u32, u32) {
-    assert!(bytes.starts_with(b"\x89PNG"), "not a png");
-    let w = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
-    let h = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
-    (w, h)
 }

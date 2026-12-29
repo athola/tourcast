@@ -1,17 +1,6 @@
-# Floats to the newest stable release rather than pinning a version, which is
-# also what CI uses (`dtolnay/rust-toolchain@stable`), so the two cannot drift.
-#
-# This was pinned to 1.82, which cannot build the current dependency graph at
-# all: cargo 1.82 rejects any transitive crate published with edition 2024
-# (`idna_adapter`, reached via `url`), and the error names that crate rather
-# than the pin, so it reads as a broken dependency rather than a stale
-# toolchain. If you pin a version again, verify a clean `cargo check` from an
-# empty target directory first.
-#
-# `rust-version` in Cargo.toml and `msrv` in clippy.toml declare the minimum
-# this is actually built and tested against. Keep all three consistent: an
-# MSRV nobody exercises is a claim, not a guarantee.
+# Floats to the newest stable, as CI does. `rust-version` in Cargo.toml and
+# `msrv` in clippy.toml declare the oldest version tested; keep them in step.
 [toolchain]
 channel = "stable"
-components = ["rustfmt", "clippy", "rust-src"]
+components = ["rustfmt", "clippy"]
 targets = ["wasm32-unknown-unknown"]

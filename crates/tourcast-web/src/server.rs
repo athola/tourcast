@@ -1,31 +1,23 @@
-//! Server-side wiring: shared state and the axum router.
+//! Server-side wiring: the axum router and the job queue behind it.
 
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::{Path, Request, State};
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::routing::get;
 use camino::Utf8PathBuf;
-use leptos::prelude::LeptosOptions;
+use leptos::prelude::{LeptosOptions, provide_context};
 use leptos_axum::{LeptosRoutes, generate_route_list};
+use tourcast_core::JobId;
 use tourcast_jobs::{FileStore, JobQueue, StoreError, TourcastPipeline};
+use tower_http::services::ServeFile;
 
 use crate::app::{App, shell};
 
-/// State shared with server functions.
-///
-/// Cloned into every request, so the queue sits behind an `Arc`.
-#[derive(Clone)]
-pub struct AppState {
-    /// Leptos configuration, needed by the static file handler.
-    pub leptos_options: LeptosOptions,
-    /// The job queue.
-    pub queue: Arc<JobQueue<TourcastPipeline>>,
-}
-
-impl axum::extract::FromRef<AppState> for LeptosOptions {
-    fn from_ref(state: &AppState) -> Self {
-        state.leptos_options.clone()
-    }
-}
+/// What server functions find in context.
+pub type Queue = Arc<JobQueue<TourcastPipeline>>;
 
 /// Build the axum router with Leptos routes and server functions mounted.
 pub async fn build_router(
@@ -33,26 +25,38 @@ pub async fn build_router(
     data_dir: Utf8PathBuf,
 ) -> Result<Router, StoreError> {
     let pipeline = TourcastPipeline::new(data_dir.join("work"));
-    let store = FileStore::new(data_dir.join("jobs"));
-    let queue = Arc::new(JobQueue::new(store, pipeline).await?);
-
-    let state = AppState {
-        leptos_options,
-        queue,
-    };
-    let routes = generate_route_list(App);
-    let context_state = state.clone();
+    let queue: Queue =
+        Arc::new(JobQueue::new(FileStore::new(data_dir.join("jobs")), pipeline).await?);
 
     Ok(Router::new()
+        .route("/cuts/{id}", get(cut).with_state(Arc::clone(&queue)))
         .leptos_routes_with_context(
-            &state,
-            routes,
-            move || leptos::prelude::provide_context(context_state.clone()),
+            &leptos_options,
+            generate_route_list(App),
+            move || provide_context(Arc::clone(&queue)),
             {
-                let options = state.leptos_options.clone();
+                let options = leptos_options.clone();
                 move || shell(options.clone())
             },
         )
-        .fallback(leptos_axum::file_and_error_handler::<AppState, _>(shell))
-        .with_state(state))
+        .fallback(leptos_axum::file_and_error_handler(shell))
+        .with_state(leptos_options))
+}
+
+/// A finished cut, seekable. Its watermark, if it needs one, is already burned
+/// in by the pipeline.
+async fn cut(
+    State(queue): State<Queue>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<impl IntoResponse, StatusCode> {
+    let job = queue
+        .job(&JobId::new(id))
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let output = job.status.output.ok_or(StatusCode::NOT_FOUND)?;
+    ServeFile::new(output)
+        .try_call(request)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }

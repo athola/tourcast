@@ -1,16 +1,16 @@
 //! `tourcast` -- ingest a Matterport link, produce social cuts.
 
-use anyhow::{Context, Result};
-use camino::Utf8PathBuf;
-use clap::{Parser, Subcommand, ValueEnum};
-use tourcast_core::{Aspect, Attestation, Listing, ShowcaseOptions, parse_link};
+use anyhow::{Context, Result, bail, ensure};
+use camino::{Utf8Path, Utf8PathBuf};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use tourcast_capture::{CameraPath, CaptureResult, Route, ViewList, model};
+use tourcast_core::{Aspect, Attestation, Listing, ModelId, parse_link};
+use tourcast_render::Card;
+use tourcast_video::straighten::{Plan, straighten};
+use tourcast_video::{AssembleRequest, END_CARD_SECONDS};
 
 #[derive(Parser)]
-#[command(
-    name = "tourcast",
-    version,
-    about = "Matterport tours to social content"
-)]
+#[command(version, about = "Matterport tours to social content")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -30,44 +30,35 @@ enum Command {
         aspect: AspectArg,
         #[arg(long, default_value = "out/capture")]
         out: Utf8PathBuf,
-        /// JSON camera path. Defaults to the built-in, unverified one.
-        #[arg(long)]
-        camera_path: Option<Utf8PathBuf>,
+        #[command(flatten)]
+        route: RouteArgs,
     },
     /// Render a card from a listing JSON file.
     Render {
         #[arg(long)]
         listing: Utf8PathBuf,
-        /// Which card to render.
         #[arg(long, value_enum, default_value_t = CardArg::End)]
         card: CardArg,
-        /// Ignored for `business`, which is a print artifact at a fixed
-        /// physical size rather than a video frame.
+        /// Ignored for `business`, which has a fixed print size.
         #[arg(long, value_enum, default_value_t = AspectArg::Landscape)]
         aspect: AspectArg,
         #[arg(long, default_value = "out/endcard.png")]
         out: Utf8PathBuf,
     },
-    /// Read a tour's room order from Matterport's Model API.
+    /// Read a tour's rooms from Matterport's Model API. No GPU or browser.
     ///
-    /// No GPU and no browser: the Model API is GraphQL over HTTP and returns
-    /// the tour's locations with their room and floor associations as JSON.
-    /// That is what turns a guessed camera path into a verified one, and it
-    /// runs anywhere with network, CI included.
-    ///
-    /// Needs MATTERPORT_TOKEN_ID and MATTERPORT_TOKEN_SECRET. They are
-    /// account-scoped, so the account that owns the tour has to issue them.
+    /// Needs MATTERPORT_TOKEN_ID and MATTERPORT_TOKEN_SECRET, issued by the
+    /// account that owns the tour.
     Probe {
         /// Showcase URL, embed URL, or bare model id.
         link: String,
         /// Write the camera path here.
         #[arg(long)]
         out: Option<Utf8PathBuf>,
-        /// Print the GraphQL and exit without calling anything.
+        /// Print the GraphQL and exit, to check it in Matterport's console.
         ///
-        /// The query was written from Matterport's documentation and has not
-        /// been run against the live endpoint from here. Paste this into their
-        /// GraphiQL console to confirm the schema before depending on it.
+        /// It was written from their documentation and has not been run
+        /// against the live endpoint.
         #[arg(long)]
         print_query: bool,
         /// Use a query from this file instead of the built-in one.
@@ -75,35 +66,31 @@ enum Command {
         query: Option<Utf8PathBuf>,
     },
     /// Assemble a cut from footage and a card that already exist.
-    ///
-    /// `build` runs capture, render and assembly together, but capture needs a
-    /// GPU and several minutes. This is the second half on its own, so a cut
-    /// can be re-timed, re-captioned or re-rights-stamped without paying for
-    /// another capture.
     Assemble {
         #[arg(long)]
         footage: Utf8PathBuf,
         #[arg(long)]
-        end_card: Utf8PathBuf,
-        #[arg(long)]
-        captions: Option<Utf8PathBuf>,
-        #[arg(long)]
-        voiceover: Option<Utf8PathBuf>,
-        #[arg(long, value_enum, default_value_t = AspectArg::Landscape)]
-        aspect: AspectArg,
-        /// Seconds to drop from the head. `build` takes this from the
-        /// sidecar's measured offset; supply it by hand here.
+        end_card: Option<Utf8PathBuf>,
+        /// Seconds to drop from the head.
         #[arg(long, default_value_t = 0.0)]
         trim_head: f32,
-        #[arg(long, default_value_t = 6.0)]
+        #[arg(long, default_value_t = END_CARD_SECONDS)]
         end_card_seconds: f32,
-        #[arg(long, value_enum, default_value_t = RightsArg::Preview)]
-        rights: RightsArg,
-        #[arg(long)]
-        licensor: Option<String>,
-        #[arg(long)]
-        agreement: Option<String>,
         #[arg(long, default_value = "out/cut.mp4")]
+        out: Utf8PathBuf,
+        #[command(flatten)]
+        cut: CutArgs,
+    },
+    /// Straighten edges the scan left ragged, such as a counter or fan blade.
+    ///
+    /// Moves pixels already in the footage; generates nothing.
+    Straighten {
+        #[arg(long)]
+        footage: Utf8PathBuf,
+        /// JSON listing the edges, described in the walkthrough-video skill.
+        #[arg(long)]
+        edges: Utf8PathBuf,
+        #[arg(long, default_value = "out/straightened.mp4")]
         out: Utf8PathBuf,
     },
     /// Capture, render, and assemble in one pass.
@@ -111,34 +98,161 @@ enum Command {
         link: String,
         #[arg(long)]
         listing: Utf8PathBuf,
-        #[arg(long)]
-        voiceover: Option<Utf8PathBuf>,
-        #[arg(long)]
-        captions: Option<Utf8PathBuf>,
-        #[arg(long, value_enum, default_value_t = AspectArg::Landscape)]
-        aspect: AspectArg,
         #[arg(long, default_value = "out/walkthrough.mp4")]
         out: Utf8PathBuf,
-        /// Basis on which this tour is being republished.
-        ///
-        /// Defaults to the restrictive option. A publicly viewable Matterport
-        /// tour is not licensed for commercial republication, and a preview
-        /// cut is watermarked so it cannot be mistaken for a publishable one.
-        #[arg(long, value_enum, default_value_t = RightsArg::Preview)]
-        rights: RightsArg,
-        /// Who granted permission. Required with `--rights licensed`.
-        #[arg(long)]
-        licensor: Option<String>,
-        /// Reference to the agreement. Required with `--rights licensed`.
-        #[arg(long)]
-        agreement: Option<String>,
-        /// JSON camera path. Defaults to the built-in, unverified one.
-        #[arg(long)]
-        camera_path: Option<Utf8PathBuf>,
+        #[command(flatten)]
+        route: RouteArgs,
         /// Publish from a camera path nobody has checked against this tour.
         #[arg(long)]
         allow_unverified_path: bool,
+        #[command(flatten)]
+        cut: CutArgs,
     },
+}
+
+/// Where the camera goes. Without any of these, it visits every stop in the tour's
+/// own highlight reel.
+#[derive(Args)]
+struct RouteArgs {
+    /// Keep only these stops of the highlight reel, such as `1,2,8`.
+    #[arg(long, value_delimiter = ',', conflicts_with = "camera_path",
+          value_parser = clap::value_parser!(u32).range(1..))]
+    stops: Vec<u32>,
+    /// Follow this JSON camera path, from `probe`, instead of the highlights.
+    #[arg(long)]
+    camera_path: Option<Utf8PathBuf>,
+    /// Film the views in this JSON file, one clip each, instead of the
+    /// highlights. The matterport-capture skill describes it.
+    #[arg(long, conflicts_with_all = ["stops", "camera_path"])]
+    views: Option<Utf8PathBuf>,
+}
+
+impl RouteArgs {
+    /// Film the tour. `may_guess` accepts a route nobody has checked.
+    async fn capture(
+        self,
+        id: &ModelId,
+        aspect: Aspect,
+        may_guess: bool,
+        out: &Utf8Path,
+    ) -> Result<CaptureResult> {
+        if let Some(file) = self.views {
+            let ViewList { views, .. } = read_json(&file)?;
+            return Ok(tourcast_capture::capture(id, aspect, Route::Views { views }, out).await?);
+        }
+        let Some(file) = self.camera_path else {
+            return Ok(tourcast_capture::capture_highlights(
+                id, aspect, self.stops, may_guess, out,
+            )
+            .await?);
+        };
+        let CameraPath { beats, .. } = read_json(&file)?;
+        Ok(tourcast_capture::capture(id, aspect, Route::Beats { beats }, out).await?)
+    }
+
+    /// Stop before any work if the path given cannot be used.
+    fn check(&self, id: &ModelId, may_guess: bool) -> Result<()> {
+        if let Some(file) = &self.views {
+            let list: ViewList = read_json(file)?;
+            return list
+                .check(id)
+                .map_err(|why| anyhow::anyhow!("cannot use `{file}`: {why}"));
+        }
+        let Some(file) = &self.camera_path else {
+            return Ok(());
+        };
+        let path: CameraPath = read_json(file)?;
+        ensure!(!path.beats.is_empty(), "camera path `{file}` has no beats");
+        if path.is_verified_for(id) {
+            return Ok(());
+        }
+        ensure!(
+            may_guess,
+            "refusing to build a publishable cut from an unverified camera path: nobody has \
+             checked this tour's room order.\n\
+             Leave out --camera-path to follow the tour's highlights, or pass \
+             --allow-unverified-path to accept it deliberately."
+        );
+        eprintln!("note: nobody has checked this camera path against this tour.");
+        Ok(())
+    }
+}
+
+/// Options shared by everything that produces a finished cut.
+#[derive(Args)]
+struct CutArgs {
+    #[arg(long)]
+    voiceover: Option<Utf8PathBuf>,
+    #[arg(long)]
+    captions: Option<Utf8PathBuf>,
+    #[arg(long, value_enum, default_value_t = AspectArg::Landscape)]
+    aspect: AspectArg,
+    /// Basis on which this tour is being republished.
+    ///
+    /// A publicly viewable tour is not licensed for commercial republication,
+    /// so the default is a watermarked preview.
+    #[arg(long, value_enum, default_value_t = RightsArg::Preview)]
+    rights: RightsArg,
+    /// Who granted permission. Required with `--rights licensed`.
+    #[arg(long)]
+    licensor: Option<String>,
+    /// Reference to the agreement. Required with `--rights licensed`.
+    #[arg(long)]
+    agreement: Option<String>,
+}
+
+impl CutArgs {
+    fn attestation(&self) -> Result<Attestation> {
+        Ok(match self.rights {
+            RightsArg::Preview => Attestation::PreviewOnly,
+            RightsArg::Owner => Attestation::Owner {
+                declared_by: std::env::var("USER")
+                    .or_else(|_| std::env::var("USERNAME"))
+                    .unwrap_or_else(|_| "unknown".to_owned()),
+            },
+            RightsArg::Licensed => match (&self.licensor, &self.agreement) {
+                (Some(licensor), Some(reference)) => Attestation::Licensed {
+                    licensor: licensor.clone(),
+                    reference: reference.clone(),
+                },
+                _ => bail!("--rights licensed requires both --licensor and --agreement"),
+            },
+        })
+    }
+
+    async fn assemble(
+        self,
+        footage: Utf8PathBuf,
+        trim_head_seconds: f32,
+        end_card: Option<Utf8PathBuf>,
+        end_card_seconds: f32,
+        out: &Utf8Path,
+    ) -> Result<()> {
+        let watermark = self.attestation()?.requires_watermark();
+        tourcast_video::assemble(
+            &AssembleRequest {
+                footage,
+                end_card,
+                end_card_seconds,
+                voiceover: self.voiceover,
+                captions: self.captions,
+                aspect: self.aspect.into(),
+                trim_head_seconds,
+                watermark,
+            },
+            out,
+        )
+        .await?;
+
+        println!("{out}");
+        if watermark {
+            eprintln!(
+                "note: preview only, so the cut is watermarked and must not be published. \
+                 Re-run with --rights once permission is held."
+            );
+        }
+        Ok(())
+    }
 }
 
 #[derive(Copy, Clone, ValueEnum)]
@@ -151,46 +265,6 @@ enum RightsArg {
     Licensed,
 }
 
-impl RightsArg {
-    fn into_attestation(
-        self,
-        licensor: Option<String>,
-        agreement: Option<String>,
-    ) -> Result<Attestation> {
-        Ok(match self {
-            Self::Preview => Attestation::PreviewOnly,
-            Self::Owner => Attestation::Owner {
-                declared_by: whoami(),
-            },
-            Self::Licensed => match (licensor, agreement) {
-                (Some(licensor), Some(reference)) => Attestation::Licensed {
-                    licensor,
-                    reference,
-                },
-                _ => anyhow::bail!("--rights licensed requires both --licensor and --agreement"),
-            },
-        })
-    }
-}
-
-/// Say plainly that a cut may not be published, on the stream a human reads.
-fn warn_if_unlicensed(rights: &Attestation) {
-    if rights.requires_watermark() {
-        eprintln!(
-            "note: produced under `{}` rights, so the cut is watermarked and must not be \
-             published. Re-run with --rights once permission is held.",
-            rights.label()
-        );
-    }
-}
-
-/// Best-effort identity for the audit trail on an ownership claim.
-fn whoami() -> String {
-    std::env::var("USER")
-        .or_else(|_| std::env::var("USERNAME"))
-        .unwrap_or_else(|_| "unknown".to_owned())
-}
-
 #[derive(Copy, Clone, ValueEnum)]
 enum CardArg {
     /// Full-frame closing card with the listing and agent details.
@@ -201,7 +275,7 @@ enum CardArg {
     LowerThird,
 }
 
-impl From<CardArg> for tourcast_render::Card {
+impl From<CardArg> for Card {
     fn from(c: CardArg) -> Self {
         match c {
             CardArg::End => Self::End,
@@ -221,11 +295,23 @@ enum AspectArg {
 impl From<AspectArg> for Aspect {
     fn from(a: AspectArg) -> Self {
         match a {
-            AspectArg::Landscape => Aspect::Landscape,
-            AspectArg::Vertical => Aspect::Vertical,
-            AspectArg::Square => Aspect::Square,
+            AspectArg::Landscape => Self::Landscape,
+            AspectArg::Vertical => Self::Vertical,
+            AspectArg::Square => Self::Square,
         }
     }
+}
+
+fn create_parent(out: &Utf8Path) -> Result<()> {
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent).with_context(|| format!("could not create `{parent}`"))?;
+    }
+    Ok(())
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(path: &Utf8Path) -> Result<T> {
+    let bytes = std::fs::read(path).with_context(|| format!("could not read `{path}`"))?;
+    serde_json::from_slice(&bytes).with_context(|| format!("could not parse `{path}`"))
 }
 
 #[tokio::main]
@@ -236,39 +322,21 @@ async fn main() -> Result<()> {
 
     match Cli::parse().command {
         Command::Inspect { link } => {
-            let id = parse_link(&link).context("could not read that as a Matterport link")?;
+            let id = parse_link(&link)?;
             println!("model id: {id}");
-            println!("capture url: {}", ShowcaseOptions::default().to_url(&id));
+            println!("capture url: {}", id.capture_url());
         }
 
         Command::Capture {
             link,
             aspect,
             out,
-            camera_path,
+            route,
         } => {
             let id = parse_link(&link)?;
-            let path = match &camera_path {
-                Some(file) => tourcast_capture::CameraPath::load(file)?,
-                None => tourcast_capture::CameraPath::unverified_default(),
-            };
-            if !path.is_verified_for(&id) {
-                eprintln!(
-                    "note: using an unverified camera path. Nobody has checked this tour's \
-                     room order, so the walk may not follow the plan."
-                );
-            }
-
-            tokio::fs::create_dir_all(&out).await?;
-            let result = tourcast_capture::capture(
-                &id,
-                &ShowcaseOptions::default(),
-                aspect.into(),
-                path.beats,
-                &out,
-            )
-            .await?;
-            println!("{} ({:.1}s)", result.video_path, result.duration_seconds);
+            route.check(&id, true)?;
+            let footage = route.capture(&id, aspect.into(), true, &out).await?;
+            println!("{} ({:.1}s)", footage.video_path, footage.duration_seconds);
         }
 
         Command::Render {
@@ -277,12 +345,10 @@ async fn main() -> Result<()> {
             aspect,
             out,
         } => {
-            let listing: Listing = serde_json::from_slice(&tokio::fs::read(&listing).await?)?;
-            if let Some(parent) = out.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-            let path = tourcast_render::render(card.into(), &listing, aspect.into(), &out).await?;
-            println!("{path}");
+            let listing: Listing = read_json(&listing)?;
+            create_parent(&out)?;
+            tourcast_render::render(card.into(), &listing, aspect.into(), &out).await?;
+            println!("{out}");
         }
 
         Command::Probe {
@@ -292,51 +358,33 @@ async fn main() -> Result<()> {
             query,
         } => {
             let id = parse_link(&link)?;
-            let query = tourcast_capture::model::load_query(query.as_deref())?;
-
+            let query = match query {
+                Some(file) => std::fs::read_to_string(&file)
+                    .with_context(|| format!("could not read `{file}`"))?,
+                None => model::DEFAULT_QUERY.to_owned(),
+            };
             if print_query {
-                println!("# endpoint: {}", tourcast_capture::model::DEFAULT_ENDPOINT);
+                println!("# endpoint: {}", model::endpoint());
                 println!("# variables: {{\"id\": \"{id}\"}}");
                 println!("{query}");
                 return Ok(());
             }
 
-            let client = tourcast_capture::model::ModelClient::from_env()?;
-            eprintln!("reading {id} from {}", client.endpoint());
-            let tour = client.fetch(&id, &query).await?;
-
-            if let Some(name) = &tour.name {
-                println!("model: {name} ({id})");
-            }
-
-            // Printed rather than just written. The rooms are real, but the
-            // order they are visited in is this tool's opinion, and a person
-            // reading the list can tell at a glance whether it walks the house
-            // sensibly.
-            let rooms = tour.room_order();
-            println!("{} rooms, in walk order:", rooms.len());
-            for (i, room) in rooms.iter().enumerate() {
-                println!(
-                    "  {:>2}. {:<28} {} sweep(s)",
-                    i + 1,
-                    room.label,
-                    room.sweeps
-                );
+            let tour = model::fetch(&id, &query).await?;
+            // The order is a guess from the labels, so show it to someone who
+            // can tell whether it walks the house sensibly.
+            println!("{} ({id})", tour.name.as_deref().unwrap_or("unnamed tour"));
+            for (i, room) in tour.room_order().iter().enumerate() {
+                println!("  {:>2}. {} ({} sweeps)", i + 1, room.label, room.sweeps);
             }
 
             let path = tour.camera_path(&id);
             let json = serde_json::to_string_pretty(&path)?;
             match out {
-                Some(target) => {
-                    if let Some(parent) = target.parent() {
-                        tokio::fs::create_dir_all(parent).await?;
-                    }
-                    tokio::fs::write(&target, &json).await?;
-                    println!(
-                        "\ncamera path written to {target} ({} beats)",
-                        path.beats.len()
-                    );
-                    println!("verified for this tour; pass it with --camera-path");
+                Some(out) => {
+                    create_parent(&out)?;
+                    std::fs::write(&out, json)?;
+                    println!("\nwrote {out}; pass it with --camera-path");
                 }
                 None => println!("\n{json}"),
             }
@@ -345,115 +393,60 @@ async fn main() -> Result<()> {
         Command::Assemble {
             footage,
             end_card,
-            captions,
-            voiceover,
-            aspect,
             trim_head,
             end_card_seconds,
-            rights,
-            licensor,
-            agreement,
+            out,
+            cut,
+        } => {
+            create_parent(&out)?;
+            cut.assemble(footage, trim_head, end_card, end_card_seconds, &out)
+                .await?;
+        }
+
+        Command::Straighten {
+            footage,
+            edges,
             out,
         } => {
-            let rights = rights.into_attestation(licensor, agreement)?;
-            if let Some(parent) = out.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-
-            let final_cut = tourcast_video::assemble(
-                &tourcast_video::AssembleRequest {
-                    footage,
-                    end_card,
-                    end_card_seconds,
-                    voiceover,
-                    captions,
-                    aspect: aspect.into(),
-                    trim_head_seconds: trim_head,
-                    watermark: rights.requires_watermark(),
-                },
-                &out,
-            )
-            .await?;
-
-            println!("{final_cut}");
-            warn_if_unlicensed(&rights);
+            ensure!(footage != out, "--out would overwrite the footage");
+            let plan: Plan = read_json(&edges)?;
+            create_parent(&out)?;
+            straighten(&footage, &plan, &out)?;
+            println!("{out}");
         }
 
         Command::Build {
             link,
             listing,
-            voiceover,
-            captions,
-            aspect,
             out,
-            rights,
-            licensor,
-            agreement,
-            camera_path,
+            route,
             allow_unverified_path,
+            cut,
         } => {
-            let rights = rights.into_attestation(licensor, agreement)?;
             let id = parse_link(&link)?;
+            let may_guess = allow_unverified_path || !cut.attestation()?.permits_publication();
+            route.check(&id, may_guess)?;
+            let listing: Listing = read_json(&listing)?;
+            create_parent(&out)?;
 
-            let path = match &camera_path {
-                Some(file) => tourcast_capture::CameraPath::load(file)?,
-                None => tourcast_capture::CameraPath::unverified_default(),
-            };
+            // Rendered first: it takes a second, and a bad template should not
+            // cost a capture.
+            let end_card = Utf8PathBuf::from("out/endcard.png");
+            create_parent(&end_card)?;
+            let aspect = cut.aspect.into();
+            tourcast_render::render(Card::End, &listing, aspect, &end_card).await?;
 
-            // A guessed room order is fine for a preview nobody ships. It is
-            // not fine for a cut that goes out under a rights claim: the
-            // walkthrough would be asserting a tour of a house it has never
-            // been shown. Refuse, and name both ways out.
-            if rights.permits_publication() && !path.is_verified_for(&id) && !allow_unverified_path
-            {
-                anyhow::bail!(
-                    "refusing to build a publishable cut from an unverified camera path.\n\
-                     The built-in path is a guess: nobody has checked this tour's room order.\n\
-                     Either walk the tour and pass --camera-path with a verified path, or \
-                     pass --allow-unverified-path to accept it deliberately."
-                );
-            }
-            let listing: Listing = serde_json::from_slice(&tokio::fs::read(&listing).await?)?;
-            let aspect: Aspect = aspect.into();
-
-            tokio::fs::create_dir_all("out").await?;
-
-            let footage = tourcast_capture::capture(
-                &id,
-                &ShowcaseOptions::default(),
-                aspect,
-                path.beats.clone(),
-                "out/capture".into(),
-            )
-            .await?;
-
-            let end_card = tourcast_render::render(
-                tourcast_render::Card::End,
-                &listing,
-                aspect,
-                "out/endcard.png".into(),
-            )
-            .await?;
-
-            let final_cut = tourcast_video::assemble(
-                &tourcast_video::AssembleRequest {
-                    footage: footage.video_path.clone(),
-                    end_card,
-                    end_card_seconds: 6.0,
-                    voiceover,
-                    captions,
-                    aspect,
-                    // Measured by the sidecar rather than guessed: everything
-                    // before the first beat is page load and warmup.
-                    trim_head_seconds: footage.beats_started_at_seconds,
-                    watermark: rights.requires_watermark(),
-                },
+            let footage = route
+                .capture(&id, aspect, may_guess, "out/capture".into())
+                .await?;
+            cut.assemble(
+                footage.video_path,
+                0.0,
+                Some(end_card),
+                END_CARD_SECONDS,
                 &out,
             )
             .await?;
-
-            println!("{final_cut}");
-            warn_if_unlicensed(&rights);
         }
     }
 

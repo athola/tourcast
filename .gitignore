@@ -2,13 +2,10 @@
 /capture/node_modules
 /capture/dist
 /out
-/artifacts
-
-# Job records and per-job capture working directories, written by the server.
-# Kept out of /out so `make clean` does not delete job history.
+# Job records. Not under /out, so `make clean` keeps them.
 /data
 *.webm
 *.mp4
-!assets/**/*.mp4
+!/crates/tourcast-web/demo/*.mp4
 .env
 .DS_Store

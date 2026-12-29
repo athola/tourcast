@@ -5,146 +5,120 @@ description: Use when ingesting a Matterport link, choosing Showcase URL paramet
 
 # Matterport capture
 
-## Link forms to accept
+## Links
 
-`tourcast_core::parse_link` accepts three shapes: a full Showcase URL, an
-mpembed URL, and a bare 11-character model id. Do not add hosts to
-`KNOWN_HOSTS` without checking that the `m=` parameter means the same thing
-there.
+`tourcast_core::parse_link` accepts a Showcase URL, an mpembed URL, or a bare
+11-character model id. Before adding a host to `KNOWN_HOSTS`, check that `m=`
+means the same thing there.
 
-## URL parameters that matter for capture
+## URL parameters
 
-These are the ones that change whether footage looks like video or like a
-screen recording. Defaults live in `ShowcaseOptions::default()`.
+`ModelId::capture_url` sets these.
 
 | Param | Value | Effect |
 |---|---|---|
-| `portal` | `0` | Hides the navigation rings on the floor. **The single highest-impact one** — floating circles are the tell that this is a virtual tour. |
-| `mls` | `2` | Strips branding and removes the top-left About panel after load. |
-| `hl` | `2` | Keeps the highlight reel collapsed. Only works if the reel has no 360 view; otherwise it falls back to `hl=1`. |
+| `portal` | `0` | Hides the navigation rings on the floor. **The highest-impact one**: they are the tell that this is a virtual tour. |
+| `mls` | `2` | Strips branding and the About panel. |
+| `hl` | `2` | Keeps the highlight reel collapsed. Falls back to `1` if the reel has a 360 view. |
 | `mt` | `0` | Hides Mattertags. |
 | `help` | `0` | Suppresses the first-run help overlay. |
 | `gt` | `0` | Hides guided tour buttons. |
-| `play` | `1` | Autostarts. Redundant for direct links, needed in iframes. |
+| `measurements` | `0` | Hides measurements. |
+| `fp` | `0` | Hides the floor plan button. |
+| `play` | `1` | Autostarts. |
 
-Leave `dh` and `qs` at their defaults. The dollhouse fly-in is the best
-opening shot available and `qs=1` would skip it.
+Leave `dh` at its default. `qs`, `ss` and `sr` are for `--views`, below.
 
-## Why the sidecar runs headed
+## The sidecar
 
-Matterport is WebGL. Headless Chromium falls back to SwiftShader software
-rasterization and renders at single-digit frames per second. Footage is
-unusable. Never set `headless: true` in `capture/src/record.ts`.
+It must run headed, on the graphics card; CLAUDE.md says why. `browser.ts`
+prints the renderer it got and exits 4 on SwiftShader or llvmpipe. Under WSL2 it
+sets the variables that reach the Windows driver; you supply `DISPLAY=:0`.
+`TOURCAST_CHROMIUM` points it at another browser.
 
-For the same reason, capture cannot run in a CI container without a GPU.
-Gate any capture-dependent test behind a feature flag or mark it ignored.
+`capture` runs the compiled `capture/dist/record.js`. Run `make sidecar-build`
+after editing anything in `capture/src/`; a stale build is refused.
+
+If you add a pipeline stage, add a `Phase` in `tourcast_core` and report it
+through `ProgressHandle::advance`, so the UI moves.
+
+## The highlight reel
+
+The default route. Things found by trying it:
+
+- The opening flight takes about 11 seconds, and nothing responds until it ends.
+- Play does nothing until Next has been clicked once, and may ignore a click
+  while the camera is moving. It needs a real mouse click, not `.click()`.
+- Each stop is one pan, then the picture holds still and fades while the next
+  room loads. The playing bar's `transition-duration` is the pan's length, and
+  the recorder films only the pan.
+- `aria-label`, `alt` and `.story-tour-progress-bar` stay put. Other class names
+  are hashed.
+
+A tour without a reel makes the sidecar exit 3. Record once and recut the file:
+see `walkthrough-video`, which also covers choosing stops and Matterport's terms.
+
+## Views: the rooms the reel leaves out
+
+A reel shows what its owner picked, rarely the whole home. `--views file.json`
+films pans you choose, one clip each, and joins them in order:
+
+```json
+{ "model_id": "TpHDzFKGCGi",
+  "views": [{ "name": "pantry", "position": 40, "from": 72, "to": 96, "seconds": 3 }] }
+```
+
+- `position` is the number `ss` takes in a link to the tour, which counts from 1.
+  Matterport's own data counts the same positions from 0.
+- `from` and `to` are degrees turned right from the top of the floor plan. `tilt`
+  is degrees above level. In the link, `sr=tilt,turn` is in radians, and turns
+  left.
+- 0.3 degrees a frame, about 28 in 3 seconds, matches the reel's pace. A pan
+  cannot turn further than a drag across the picture: about 38 degrees in a
+  vertical video at 1080x1920.
+- The recorder drags the picture round, because a held arrow key turns a set
+  amount per frame and cannot be slowed. Do not click: a click walks forward.
+- The player draws a ring under the pointer and rings on the floor, inside the
+  picture. The recorder turns off the player's own settings for them as its
+  script loads, and stops if it cannot find them.
+- A view that stays black, or does not turn, is tried again up to three times.
+- Look first. Open each position at a few angles, small, and pick from stills.
+  Avoid mirrors that show the camera, and blinds or shelves the scan tore.
+- Rooms can only be filmed from where the scanner stood. A porch with no position
+  shows only through the door.
+
+A list for another tour is refused, because positions are numbered per tour.
 
 ## Camera path
 
-Matterport moves sweep to sweep, so model the path as discrete beats, not
-continuous camera position. `Beat::Advance`, `Beat::Rotate`, `Beat::Hold`.
+Matterport moves sweep to sweep, so a path is a list of discrete beats:
+`Advance`, `Rotate`, `Hold`. A sequence that reads well:
 
-Sequencing that reads well, in order:
+1. **Open on the dollhouse.** Hold about 6s, rotate about 40 degrees, hold 2s.
+   Buyers cannot read a floor plan but understand a doll's house instantly.
+2. **Enter through the front door.** Starting mid-room disorients.
+3. **One pause per room**, ending on its best feature.
+4. **Walk a loop** where the plan allows. Backtracking does not teach a layout.
+5. **Primary suite last**, before any exterior. It is the closing argument.
 
-1. **Open on the dollhouse.** Hold ~6s through the fly-in, rotate ~40
-   degrees, hold 2s. Buyers cannot read a floor plan but understand a
-   doll's house instantly.
-2. **Enter through the front door.** People need to arrive somewhere.
-   Starting mid-room disorients.
-3. **One pause per room**, ending on that room's best feature.
-4. **Walk a loop** where the plan allows. A loop teaches the layout;
-   backtracking does not.
-5. **Master suite last**, before any exterior. It is the closing argument.
+Hold for 2–4s: less and the viewer cannot take the room in, more feels dead
+without narration. Never rotate a full 360, which induces motion sickness.
 
-Do not rotate a full 360 in each room. It reads as nervous and induces
-motion sickness. Rotate to a feature, stop, hold.
+## Provenance
 
-Holds should be 2–4s. Under 2s the viewer cannot take the room in; over 4s
-without narration feels dead.
+The highlight reel belongs to the tour, so it needs no check. `tourcast build`
+refuses to make a publishable cut from a `--camera-path` that is not
+`Provenance::Verified` for that model id. Room order belongs to one space, so
+another tour's path does not count. `--allow-unverified-path` overrides it;
+previews are never blocked.
 
-## Rights
+`CameraPath::unverified_default()` is a guess, used only for previews of tours
+with no reel. To replace it, run
+`tourcast probe <link> --out path.json` and pass the file with `--camera-path`.
+`probe` reads the tour's rooms from the Model API at `api.matterport.com`,
+which needs no GPU, only `MATTERPORT_TOKEN_ID` and `MATTERPORT_TOKEN_SECRET`
+from the account that owns the tour. If the schema differs from the docs,
+`--query <file>` replaces the query without a rebuild.
 
-A Matterport link being publicly viewable does not grant the right to
-record it and republish the footage commercially. For any tour the operator
-does not own — builder model homes especially — get written permission
-before shipping content. Surface this in the UI at ingest.
-
-
-## The DISPLAY guard
-
-Both sides refuse to start without a display, and both do it *before*
-launching anything:
-
-- `capture/src/record.ts` throws from `requireDisplay()`.
-- `tourcast_capture::capture` returns `CaptureError::NoDisplay`.
-
-This is not belt-and-braces for its own sake. A capture is minutes of
-wall-clock; discovering a missing display halfway through wastes all of it,
-and the failure would otherwise be silent — Playwright starts happily on a
-display-less host and Matterport then renders through SwiftShader, producing
-a video file of the right length containing nothing usable.
-
-`xvfb-run` provides a display, so the guard passes, but Xvfb has no GPU. Use
-it only on a host that exposes one.
-
-## Reading a tour does not need a GPU
-
-Recording footage needs one, because Matterport draws through WebGL. Knowing
-what is *in* the tour does not: the Model API is GraphQL over HTTP at
-`api.matterport.com` and returns sweeps with labels, positions, and floor and
-room associations as plain JSON. No rendering, no display, no GPU, and it runs
-in CI.
-
-That is the route to a `Provenance::Verified` camera path, and it is built:
-`tourcast probe <link>` fetches the locations, groups them into rooms, orders
-them and writes a path stamped for that model id. It needs an account-scoped
-API key, so whoever owns the tour has to issue one. Do not assume the only way
-to learn a room order is to watch a capture — that conflates two separate
-problems and sends you after hardware you may not need.
-
-Two cautions when you first use it. The query has never run against the live
-endpoint from here, so start with `--print-query` and check it in Matterport's
-GraphiQL console; `--query <file>` overrides it without a rebuild. And the
-rooms it returns are real while the order it walks them in is a heuristic over
-their labels, so read the list it prints before trusting the path.
-
-## The default camera path is a guess
-
-`default_walkthrough()` has a deliberate *shape* — hold, rotate, advance,
-hold — that matches how Matterport moves sweep to sweep, and it opens on a
-hold so the dollhouse fly-in is the first thing the viewer sees. A test
-enforces that.
-
-The *ordering* is not verified: nobody has opened the reference tour to check
-its room order. That is why the beats are relative moves rather than named
-rooms, and why `default_walkthrough_provenance()` returns
-`Provenance::Unverified`. If you write a path that assumes a specific room
-order, you are asserting you checked it — return
-`Provenance::Verified { model_id }` and say which tour.
-
-That assertion is now load-bearing. `tourcast build` refuses to produce a cut
-under `--rights owner` or `--rights licensed` unless the path is
-`Provenance::Verified` for the model being captured. A path verified against a
-*different* tour does not satisfy it: room order belongs to one space, and
-carrying a path between tours is exactly the mistake worth blocking. Supply a
-checked path as JSON with `--camera-path`, or accept the guess deliberately
-with `--allow-unverified-path`. Preview cuts are never blocked — a guess is
-fine for something nobody ships.
-
-## The sidecar is compiled, not interpreted
-
-`tourcast_capture::capture` runs `node capture/dist/record.js`, not the
-TypeScript source. A fresh checkout has no `dist/`, so capture fails until
-`make sidecar-build` runs. `make tools` and `make capture-smoke` both handle
-it. If you edit `src/record.ts`, rebuild before capturing. You will now be told:
-`tourcast_capture::capture` compares mtimes and returns
-`CaptureError::SidecarStale` when the source is newer than the build, because
-the alternative is a capture that succeeds, takes its usual several minutes,
-and silently exercises the previous version.
-
-## Jobs, not requests
-
-Capture is driven through `tourcast-jobs`, not called inline from a handler:
-it takes minutes, past any request timeout. If you add a stage, add a
-`Phase` in `tourcast_core::job`, update `progress()` and `label()`, and
-report it through `ProgressHandle::advance` so the UI moves.
+`probe` stamps its path `Verified`, but it orders the rooms by label and the
+beats are relative moves. Read the list it prints, and watch the footage.
